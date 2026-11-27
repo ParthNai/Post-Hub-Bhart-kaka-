@@ -43,17 +43,22 @@ the first save. Web and desktop builds do not support gallery saving.
 
 ## Android push notifications
 
-The Android app uses OneSignal for push subscriptions and notification display.
-It uses the pinned stable `onesignal_flutter` 5.5.2 SDK.
-The public OneSignal App ID is configured in
-`lib/core/services/one_signal_notification_service.dart`. Configure Android
-FCM credentials in the OneSignal dashboard by uploading the Firebase service
-account private key. This setup does not require `google-services.json` or the
-Google Services Gradle plugin.
+The Android app uses Firebase Cloud Messaging (FCM) directly. Add the
+`google-services.json` file for package `com.panchayatpost.panchayat_post` to
+`android/app/`; this file is excluded from Git. The app requests Android
+notification permission and subscribes opted-in installations to the
+`panchayat_post_all` topic. FCM notifications are shown by Android while the
+app is in the background and as local notifications while the app is open.
+Debug builds also subscribe to `panchayat_post_test`.
 
-Configure `ONESIGNAL_APP_ID` and `ONESIGNAL_REST_API_KEY` in the backend's
-private `.env` file, using the same App ID. Keep the REST API key server-side;
-never put it in Flutter or commit it. On Android, the app initializes OneSignal
-before `runApp`, then shows a one-time confirmation after a server-assigned
-push subscription ID is available. The user must tap **Got it** to request
-notification permission.
+The backend sends admin notifications to that topic using the Firebase Admin
+SDK. Configure `GOOGLE_APPLICATION_CREDENTIALS` on the backend host to point
+to a Firebase service-account JSON file with permission to send FCM messages.
+Keep that private key outside the repository and never put it in the Flutter
+app or share it in chat. The service-account project must match the Firebase
+project used by `google-services.json`.
+
+To test admin sends safely, install a debug build on the test device and set
+`FCM_NOTIFICATION_TOPIC=panchayat_post_test` in the development backend's
+private `.env` file before restarting it. Leave this variable unset in
+production; the default topic broadcasts to all opted-in app installations.

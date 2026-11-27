@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
 import 'package:panchayat_post/core/services/app_init_service.dart';
-import 'package:panchayat_post/core/services/one_signal_notification_service.dart';
+import 'package:panchayat_post/core/services/firebase_notification_service.dart';
 import 'package:panchayat_post/core/theme/app_theme.dart';
 import 'package:panchayat_post/features/splash/presentation/screens/splash_screen.dart';
 
@@ -21,16 +21,12 @@ Future<void> main() async {
     ),
   );
 
-  await OneSignalNotificationService.instance.initialize();
+  await FirebaseNotificationService.instance.initialize();
   runApp(const PanchayatPostApp());
 }
 
 class PanchayatPostApp extends StatefulWidget {
-  const PanchayatPostApp({
-    super.key,
-    this.initService,
-    this.localeController,
-  });
+  const PanchayatPostApp({super.key, this.initService, this.localeController});
 
   final AppInitService? initService;
   final LocaleController? localeController;
@@ -41,72 +37,32 @@ class PanchayatPostApp extends StatefulWidget {
 
 class _PanchayatPostAppState extends State<PanchayatPostApp> {
   late final LocaleController _localeController;
-  final OneSignalNotificationService _notificationService =
-      OneSignalNotificationService.instance;
-  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
-  late final OneSignalPushSubscriptionObserver _pushSubscriptionObserver;
-  bool _integrationDialogShown = false;
+  final FirebaseNotificationService _notificationService =
+      FirebaseNotificationService.instance;
 
   @override
   void initState() {
     super.initState();
     _localeController = widget.localeController ?? LocaleController();
-    _pushSubscriptionObserver = OneSignalPushSubscriptionObserver(
-      _showIntegrationDialogIfRegistered,
-    );
-    if (_notificationService.isInitialized) {
-      _notificationService.addPushSubscriptionObserver(
-        _pushSubscriptionObserver,
-      );
-      _showIntegrationDialogIfRegistered(
-        _notificationService.pushSubscriptionId,
-      );
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _requestNotificationPermission();
+    });
   }
 
-  @override
-  void dispose() {
-    if (_notificationService.isInitialized) {
-      _notificationService.removePushSubscriptionObserver(
-        _pushSubscriptionObserver,
-      );
-    }
-    super.dispose();
-  }
-
-  void _showIntegrationDialogIfRegistered(String? subscriptionId) {
-    if (!OneSignalNotificationService.isServerAssignedSubscriptionId(
-          subscriptionId,
-        ) ||
-        _integrationDialogShown) {
+  Future<void> _requestNotificationPermission() async {
+    if (!_notificationService.isInitialized ||
+        !_notificationService.isSupported) {
       return;
     }
-
-    _integrationDialogShown = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final dialogContext = _navigatorKey.currentContext;
-      if (dialogContext == null) return;
-      showDialog<void>(
-        context: dialogContext,
-        barrierDismissible: false,
-        builder: (context) => AlertDialog(
-          title: const Text('Your OneSignal SDK integration is complete!'),
-          content: const Text(
-            'You can now send Push Notifications & In-App Messages through OneSignal. Tap below to enable push notifications.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () async {
-                Navigator.of(context).pop();
-                await _notificationService.requestPushPermission();
-              },
-              child: const Text('Got it'),
-            ),
-          ],
-        ),
-      );
-    });
+    try {
+      final enabled = await _notificationService
+          .requestPermissionAndSubscribe();
+      if (!enabled) {
+        debugPrint('Push notification permission was not granted.');
+      }
+    } catch (error, stackTrace) {
+      debugPrint('Push notification setup failed: $error\n$stackTrace');
+    }
   }
 
   @override
@@ -114,7 +70,6 @@ class _PanchayatPostAppState extends State<PanchayatPostApp> {
     return LocaleScope(
       controller: _localeController,
       child: MaterialApp(
-        navigatorKey: _navigatorKey,
         title: 'Panchayat Post',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
@@ -122,7 +77,8 @@ class _PanchayatPostAppState extends State<PanchayatPostApp> {
         onGenerateRoute: (settings) {
           if (settings.name == AppRoutes.splash) {
             return MaterialPageRoute<void>(
-              builder: (context) => SplashScreen(initService: widget.initService),
+              builder: (context) =>
+                  SplashScreen(initService: widget.initService),
               settings: settings,
             );
           }

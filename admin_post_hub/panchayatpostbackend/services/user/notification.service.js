@@ -1,9 +1,10 @@
 const httpStatus = require("http-status");
 const { FestivalPost, Festival, Image } = require("../../models");
 const moment = require("moment");
-const axios = require("axios");
+const firebaseAdmin = require("firebase-admin");
 const config = require("../../config/config");
 
+const notificationTopic = config.fcm.notificationTopic;
 const buildNotificationImageUrl = (image) => {
   const imagePath =
     image && typeof image.path === "string" ? image.path.trim() : "";
@@ -25,64 +26,44 @@ const sendNotifications = async ({ title, body, imageUrl }) => {
     };
   }
 
-  const { appId, restApiKey } = config.onesignal;
-  if (!appId || !restApiKey) {
-    return {
-      status: httpStatus.SERVICE_UNAVAILABLE,
-      message: "OneSignal App ID and REST API key are not configured",
-    };
-  }
-
-  const payload = {
-    app_id: appId,
-    target_channel: "push",
-    included_segments: ["Subscribed Users"],
-    headings: { en: title.trim() },
-    contents: { en: body.trim() },
-  };
-  if (typeof imageUrl === "string" && imageUrl.trim()) {
-    payload.big_picture = imageUrl.trim();
-    payload.ios_attachments = { poster: imageUrl.trim() };
-  }
-
   try {
-    const response = await axios.post(
-      "https://api.onesignal.com/notifications",
-      payload,
-      {
-        headers: {
-          Authorization: `Key ${restApiKey}`,
-          "Content-Type": "application/json",
+    if (!firebaseAdmin.apps.length) {
+      firebaseAdmin.initializeApp({
+        credential: firebaseAdmin.credential.applicationDefault(),
+      });
+    }
+    const message = {
+      topic: notificationTopic,
+      notification: {
+        title: title.trim(),
+        body: body.trim(),
+        ...(typeof imageUrl === "string" && imageUrl.trim()
+          ? { imageUrl: imageUrl.trim() }
+          : {}),
+      },
+      android: {
+        priority: "high",
+        notification: {
+          channelId: "panchayat_post_notifications",
         },
-        timeout: 15000,
-      }
-    );
-
-    const result = response.data || {};
-    const recipients = Number.isFinite(result.recipients)
-      ? result.recipients
-      : null;
+      },
+    };
+    const messageId = await firebaseAdmin.messaging().send(message);
     return {
-      status: recipients === 0 ? httpStatus.NOT_FOUND : httpStatus.OK,
-      message:
-        recipients === 0
-          ? "OneSignal accepted the notification, but no subscribed devices were found"
-          : `Notification submitted to OneSignal${recipients === null ? "" : ` for ${recipients} devices`}`,
-      notificationId: result.id || null,
-      recipients,
+      status: httpStatus.OK,
+      message: "Notification accepted by Firebase Cloud Messaging",
+      messageId,
     };
   } catch (error) {
-    const responseData = error.response && error.response.data;
-    const apiErrors = responseData && responseData.errors;
-    const details = Array.isArray(apiErrors)
-      ? apiErrors.join("; ")
-      : typeof apiErrors === "string"
-      ? apiErrors
-      : null;
-    console.error("[OneSignal] Notification request failed:", error.message);
+    const credentialsUnavailable = error.code === "app/invalid-credential";
+    console.error("[FCM] Notification request failed:", error.message);
     return {
-      status: httpStatus.BAD_GATEWAY,
-      message: details || "OneSignal could not accept the notification",
+      status: credentialsUnavailable
+        ? httpStatus.SERVICE_UNAVAILABLE
+        : httpStatus.BAD_GATEWAY,
+      message: credentialsUnavailable
+        ? "Firebase Admin credentials are not configured"
+        : "Firebase Cloud Messaging could not accept the notification",
     };
   }
 };
@@ -98,26 +79,34 @@ const sendFestivalNotification = async (data) => {
       },
       status: true,
     });
-    await Promise.all(
+    const results = await Promise.all(
       getTodayFestival.map(async (f) => {
         const festival = await Festival.findById(f.festivalId);
+        if (!festival) {
+          throw new Error(`Festival ${f.festivalId} could not be found`);
+        }
         const title = festival.festivalName;
-        const body = festival.festivalDescription;
-        // const data = {
-        //   festivalId: f.festivalId,
-        //   festivalName: festival.festivalName
-        // }
+        const body =
+          typeof festival.festivalDescription === "string" &&
+          festival.festivalDescription.trim()
+            ? festival.festivalDescription.trim()
+            : `Celebrate ${title} with Panchayat Post!`;
         const image = await Image.findOne({ festivalId: f.festivalId });
-        const imageUrl = `https://egrampost.com/${image.path}`;
-        await sendNotifications({
-          title: title,
-          body: body,
-          imageUrl: imageUrl,
+        return sendNotifications({
+          title,
+          body,
+          imageUrl: buildNotificationImageUrl(image),
         });
       })
     );
+    const failedResult = results.find((result) => result.status !== httpStatus.OK);
+    if (failedResult) return failedResult;
+    return {
+      status: httpStatus.OK,
+      message: `Sent ${results.length} festival notification(s)`,
+    };
   } catch (error) {
-    console.log(error);
+    console.error("[FCM] Festival notification job failed:", error.message);
     return {
       status: httpStatus.INTERNAL_SERVER_ERROR,
       message: "Failed to send notification",

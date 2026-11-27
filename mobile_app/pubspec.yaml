@@ -43,8 +43,9 @@ dependencies:
   image: ^4.13.1
   google_mlkit_selfie_segmentation: ^1.0.3
   gal: ^3.0.1
-  onesignal_flutter: 5.5.2
-
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
+  flutter_local_notifications: ^23.0.4
 dev_dependencies:
   flutter_test:
     sdk: flutter
