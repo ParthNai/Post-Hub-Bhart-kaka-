@@ -1,7 +1,10 @@
 const httpStatus = require("http-status");
 const { Customcategory, Image } = require("../../models");
 const { getFilesData, removeFile } = require("../../utils/functions");
-const { sendNotifications } = require("../user/notification.service");
+const {
+  buildNotificationImageUrl,
+  sendNotifications,
+} = require("../user/notification.service");
 
 const all = async (data) => {
   try {
@@ -107,18 +110,36 @@ const remove = async (data) => {
   }
 };
 
-const notify = async (data) => {
+const notify = async (data = {}) => {
   try {
-    const title = data.subcategoryName
-    const image = await Image.findOne({ customcategoryId: data.id })
-    const imageUrl = `https://egrampost.com/${image.path}`
-    await sendNotifications({
-      title: title, imageUrl: imageUrl
-    })
-    return { status: httpStatus.OK, message: "Notification sent successfully" };
+    const title =
+      typeof data.customcategoryName === "string"
+        ? data.customcategoryName.trim()
+        : "";
+    const body =
+      typeof data.notificationBody === "string" && data.notificationBody.trim()
+        ? data.notificationBody.trim()
+        : title
+        ? `Explore the latest posts in ${title}.`
+        : "";
+    const customcategoryId = data.id || data._id;
+    const image = customcategoryId
+      ? await Image.findOne({ customcategoryId })
+      : null;
+    return await sendNotifications({
+      title,
+      body,
+      imageUrl: buildNotificationImageUrl(image),
+    });
   } catch (error) {
-    console.log(error);
-    return { status: httpStatus.INTERNAL_SERVER_ERROR, message: 'Error Sending Notification' };
+    console.error(
+      "[Admin notification] Custom category send failed:",
+      error.message
+    );
+    return {
+      status: httpStatus.INTERNAL_SERVER_ERROR,
+      message: "Failed to send custom category notification",
+    };
   }
 };
 

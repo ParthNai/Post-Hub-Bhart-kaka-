@@ -4,6 +4,14 @@ const moment = require("moment");
 const axios = require("axios");
 const config = require("../../config/config");
 
+const buildNotificationImageUrl = (image) => {
+  const imagePath =
+    image && typeof image.path === "string" ? image.path.trim() : "";
+  if (!imagePath) return undefined;
+  if (/^https?:\/\//i.test(imagePath)) return imagePath;
+  return `https://egrampost.com/${imagePath.replace(/^\/+/, "")}`;
+};
+
 const sendNotifications = async ({ title, body, imageUrl }) => {
   if (
     typeof title !== "string" ||
@@ -118,6 +126,7 @@ const sendFestivalNotification = async (data) => {
 };
 
 module.exports = {
+  buildNotificationImageUrl,
   sendNotifications,
   sendFestivalNotification,
 };

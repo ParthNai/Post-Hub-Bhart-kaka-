@@ -3,7 +3,10 @@ const { Festival, FestivalPost, Image } = require("../../models");
 const { getFilesData, removeFile } = require("../../utils/functions");
 const { festivalValidation } = require("../../validations/admin");
 const moment = require("moment");
-const { sendNotifications } = require("../user/notification.service");
+const {
+  buildNotificationImageUrl,
+  sendNotifications,
+} = require("../user/notification.service");
 
 const all = async () => {
   try {
@@ -183,23 +186,31 @@ const remove = async (data) => {
   }
 };
 
-const notify = async (data, files) => {
+const notify = async (data = {}) => {
   try {
-    const title = data.festivalName;
-    const body = data.festivalDescription;
-    const image = await Image.findOne({ festivalId: data._id });
-    const imageUrl = `https://egrampost.com/${image.path}`;
-    await sendNotifications({
-      title: title,
-      body: body,
-      imageUrl: imageUrl,
+    const title =
+      typeof data.festivalName === "string" ? data.festivalName.trim() : "";
+    const body =
+      typeof data.festivalDescription === "string" &&
+      data.festivalDescription.trim()
+        ? data.festivalDescription.trim()
+        : title
+        ? `Celebrate ${title} with Panchayat Post!`
+        : "";
+    const festivalId = data.id || data._id;
+    const image = festivalId
+      ? await Image.findOne({ festivalId })
+      : null;
+    return await sendNotifications({
+      title,
+      body,
+      imageUrl: buildNotificationImageUrl(image),
     });
-    return { status: httpStatus.OK, message: "Notification sent successfully" };
   } catch (error) {
-    console.log(error);
+    console.error("[Admin notification] Festival send failed:", error.message);
     return {
       status: httpStatus.INTERNAL_SERVER_ERROR,
-      message: "Error Sending Notification",
+      message: "Failed to send festival notification",
     };
   }
 };
