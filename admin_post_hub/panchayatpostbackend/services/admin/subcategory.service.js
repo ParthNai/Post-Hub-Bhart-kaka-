@@ -2,10 +2,7 @@ const httpStatus = require("http-status");
 const { Subcategory, Image } = require("../../models");
 const { getFilesData, removeFile } = require("../../utils/functions");
 const { subcategoryValidation } = require("../../validations/admin");
-const {
-  buildNotificationImageUrl,
-  sendNotifications,
-} = require("../user/notification.service");
+const { sendNotifications } = require("../user/notification.service");
 
 const all = async (data) => {
   try {
@@ -25,11 +22,16 @@ const create = async (data) => {
     // data.subcategoryImage = await getFilesData(files[0])
     const { error } = await subcategoryValidation.create(data)
     if (error) {
-      return ({ status: httpStatus.NOT_FOUND, message: error.details[0].message })
+      return ({ status: httpStatus.BAD_REQUEST, message: error.details[0].message })
     }
-    const checkPriority = await Subcategory.findOne({ priority: data.priority })
-    if (checkPriority) {
-      return { status: httpStatus.INTERNAL_SERVER_ERROR, message: "Priority exist" };
+    if (data.priority !== undefined && data.priority !== null && data.priority !== '') {
+      const checkPriority = await Subcategory.findOne({
+        categoryId: data.categoryId,
+        priority: data.priority,
+      });
+      if (checkPriority) {
+        return { status: httpStatus.CONFLICT, message: "Priority already exists in this category." };
+      }
     }
     await Subcategory.create(data);
     return { status: httpStatus.OK, message: "Subcategory Added Successfully" };
@@ -44,13 +46,17 @@ const update = async (data) => {
     // data.subcategoryImage = await getFilesData(files[0])
     const { error } = subcategoryValidation.create(data)
     if (error) {
-      return ({ status: httpStatus.NOT_FOUND, message: error.details[0].message })
+      return ({ status: httpStatus.BAD_REQUEST, message: error.details[0].message })
     }
-    const checkPriority = await Subcategory.findOne({ priority: data.priority })
-    if (checkPriority) {
-      const check = await Subcategory.findOne({ priority: data.priority, _id: data.id || data.id })
-      if (!check) {
-        return ({ status: httpStatus.INTERNAL_SERVER_ERROR, message: "Priority already exist!" })
+    if (data.priority !== undefined && data.priority !== null && data.priority !== '') {
+      const subcategoryId = data._id || data.id;
+      const checkPriority = await Subcategory.findOne({
+        categoryId: data.categoryId,
+        priority: data.priority,
+        ...(subcategoryId ? { _id: { $ne: subcategoryId } } : {}),
+      });
+      if (checkPriority) {
+        return { status: httpStatus.CONFLICT, message: "Priority already exists in this category." };
       }
     }
 
@@ -85,22 +91,30 @@ const getImages = async (data) => {
 
 const uploadImages = async (data, files) => {
   try {
-    const myImages = await getFilesData(files)
-    if (myImages && myImages.length > 0) {
-      const images = await Image.find({ subcategoryId: data.id, categoryId: data.categoryId })
-      if (images && images.length > 0) {
-        let subcategoryImages = []
-        await Promise.all(images.map(i => {
-          subcategoryImages.push(i)
-        }))
-        await Image.deleteMany({ subcategoryId: data.id, categoryId: data.categoryId })
-        removeFile(subcategoryImages)
-      }
+    if (!data || !data.id) {
+      return { status: httpStatus.BAD_REQUEST, message: "Subcategory ID is required." };
     }
-    await Promise.all(myImages.map(async a => {
-      await Image.create({ ...a, path: a, subcategoryId: data.id, categoryId: data.categoryId, })
+
+    const newImages = (await getFilesData(Array.isArray(files) ? files : [])) || [];
+    const existingImages = await Image.find({ subcategoryId: data.id });
+    if (existingImages.length) {
+      await Image.deleteMany({ subcategoryId: data.id });
+      removeFile(existingImages.map((image) => image.path).filter(Boolean));
+    }
+
+    await Promise.all(newImages.map(async (imagePath) => {
+      await Image.create({
+        path: imagePath,
+        subcategoryId: data.id,
+        ...(data.categoryId ? { categoryId: data.categoryId } : {}),
+      });
     }))
-    return { status: httpStatus.OK, message: "Subcategory Updated Successfully" };
+    return {
+      status: httpStatus.OK,
+      message: newImages.length
+        ? "Subcategory images updated successfully."
+        : "Subcategory images removed successfully.",
+    };
   } catch (error) {
     console.log(error);
     return { status: httpStatus.INTERNAL_SERVER_ERROR, message: error };
@@ -117,33 +131,45 @@ const remove = async (data) => {
   }
 };
 
-const notify = async (data = {}) => {
+const notify = async (data) => {
   try {
-    const title =
-      typeof data.subcategoryName === "string"
-        ? data.subcategoryName.trim()
-        : "";
-    const body =
-      typeof data.notificationBody === "string" && data.notificationBody.trim()
-        ? data.notificationBody.trim()
-        : title
-        ? `Explore the latest posts in ${title}.`
-        : "";
-    const subcategoryId = data.id || data._id;
-    const image = subcategoryId
-      ? await Image.findOne({ subcategoryId })
-      : null;
-    return await sendNotifications({
-      title,
-      body,
-      imageUrl: buildNotificationImageUrl(image),
-    });
+    const subcategory = await Subcategory.findById(data.id);
+    if (!subcategory) {
+      return { status: httpStatus.NOT_FOUND, message: "Subcategory not found." };
+    }
+
+    const hasAudienceOverride = Object.prototype.hasOwnProperty.call(data, "targetUserCategory");
+    const targetUserCategory = hasAudienceOverride
+      ? data.targetUserCategory || null
+      : subcategory.targetUserCategory || null;
+    const image = await Image.findOne({ subcategoryId: data.id })
+    const imageUrl = image && image.path ? `https://egrampost.com/${image.path}` : ""
+    const result = await sendNotifications({
+      title: subcategory.subcategoryName,
+      imageUrl,
+      type: "subcategory",
+      refId: subcategory._id,
+      targetUserCategory,
+    })
+
+    if (result.status === httpStatus.OK && hasAudienceOverride) {
+      try {
+        await Subcategory.findByIdAndUpdate(data.id, { targetUserCategory });
+      } catch (error) {
+        console.log("Notification sent but subcategory audience update failed:", error);
+        return {
+          status: httpStatus.INTERNAL_SERVER_ERROR,
+          message: "The notification was sent, but post visibility could not be updated. Please check the subcategory audience setting.",
+        };
+      }
+
+      result.message = `${result.message} Post visibility is now ${targetUserCategory ? "limited to the selected party" : "available to all users"}.`;
+    }
+
+    return result;
   } catch (error) {
-    console.error("[Admin notification] Subcategory send failed:", error.message);
-    return {
-      status: httpStatus.INTERNAL_SERVER_ERROR,
-      message: "Failed to send subcategory notification",
-    };
+    console.log(error);
+    return { status: httpStatus.INTERNAL_SERVER_ERROR, message: 'Error Sending Notification' };
   }
 };
 

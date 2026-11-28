@@ -964,17 +964,6 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                           ),
                         ),
                         const SizedBox(height: 14.0),
-
-                        // Village Silhouette Art
-                        Image.asset(
-                          AppAssets.welcomeVillageFooter,
-                          height: 48.0,
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                          color: const Color(0xFFE2E8F0),
-                          colorBlendMode: BlendMode.srcIn,
-                        ),
-                        const SizedBox(height: 12.0),
                       ],
                     ),
                   ),

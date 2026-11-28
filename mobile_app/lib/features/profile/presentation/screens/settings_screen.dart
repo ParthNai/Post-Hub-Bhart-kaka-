@@ -132,7 +132,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     if (confirmed == true && mounted) {
       try {
-        await _authService.sessionService.clearSession();
+        await _authService.logout();
         if (mounted) {
           Navigator.of(context).pushNamedAndRemoveUntil(AppRoutes.welcome, (route) => false);
         }
@@ -182,7 +182,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     if (confirmed == true && mounted) {
       try {
-        await _authService.sessionService.clearSession();
+        await _authService.logout();
         if (mounted) {
           Navigator.of(context).pushNamedAndRemoveUntil(AppRoutes.welcome, (route) => false);
           ScaffoldMessenger.of(context).showSnackBar(
@@ -584,7 +584,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Row(
             children: [
               _NavItem(key: const ValueKey('settings_nav_home'), icon: Icons.home_outlined, activeIcon: Icons.home_rounded, label: s.navHome, isActive: false, onTap: () => _onNavTapped(0)),
-              _NavItem(key: const ValueKey('settings_nav_festivals'), icon: Icons.calendar_month_outlined, activeIcon: Icons.calendar_month_rounded, label: s.navFestivals, isActive: false, onTap: () => _onNavTapped(1)),
               _NavItem(key: const ValueKey('settings_nav_templates'), icon: Icons.layers_outlined, activeIcon: Icons.layers_rounded, label: s.navTemplates, isActive: false, onTap: () => _onNavTapped(2)),
               _NavItem(key: const ValueKey('settings_nav_my_designs'), icon: Icons.photo_library_outlined, activeIcon: Icons.photo_library_rounded, label: s.navMyDesigns, isActive: false, onTap: () => _onNavTapped(3)),
               _NavItem(key: const ValueKey('settings_nav_profile'), icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded, label: s.navProfile, isActive: true, onTap: () => _onNavTapped(4)),

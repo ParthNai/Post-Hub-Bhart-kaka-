@@ -31,9 +31,8 @@ const userSchema = mongoose.Schema(
     pin: {
       type: String,
       required: false,
-      minlength: 4,
-      maxlength: 4,
-
+      minlength: 1,
+      maxlength: 100,
       default: null,
     },
       occupation: {
@@ -58,6 +57,21 @@ const userSchema = mongoose.Schema(
       type: String,
       required: false,
 
+      default: null,
+    },
+    userCategory: {
+      type: String,
+      required: false,
+      default: null,
+    },
+    customDetails: {
+      type: mongoose.Schema.Types.Mixed,
+      required: false,
+      default: {},
+    },
+    profileImage: {
+      type: String,
+      required: false,
       default: null,
     },
     otp: {

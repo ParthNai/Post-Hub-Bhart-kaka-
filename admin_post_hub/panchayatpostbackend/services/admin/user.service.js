@@ -196,6 +196,8 @@ const appUserExcel = async (req,res) => {
       { header: "Taluka", key: "taluka", width: 15 },
       { header: "District", key: "district", width: 15 },
       { header: "Type", key: "userType", width: 15 },
+      { header: "User Category", key: "userCategory", width: 20 },
+      { header: "Extra Details", key: "customDetails", width: 40 },
       { header: "Daily Download Limit", key: "downloadLimit", width: 20 },
       { header: "Status", key: "status", width: 10 },
     ];
@@ -210,6 +212,8 @@ const appUserExcel = async (req,res) => {
         taluka: user.taluka,
         district: user.district,
         userType: user.userType,
+        userCategory: user.userCategory,
+        customDetails: JSON.stringify(user.customDetails || {}),
         downloadLimit: user.downloadLimit,
         status: user.status ? "Active" : "Inactive",
       });

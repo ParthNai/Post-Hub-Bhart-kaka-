@@ -6,10 +6,12 @@ const register = {
     name: Joi.string().trim().min(2).max(100).required(),
     mobile: Joi.string().pattern(/^\d{10}$/).required(),
     pin: Joi.string().min(1).max(100).required(),
-    occupation: Joi.string().trim().min(1).max(100).required(),
+    occupation: Joi.string().trim().min(1).max(100).allow(''),
     village: Joi.string().trim().max(100).allow(''),
     taluka: Joi.string().trim().max(100).allow(''),
     district: Joi.string().trim().max(100).allow(''),
+    userCategory: Joi.string().max(100).allow('', null),
+    customDetails: Joi.object().unknown(true),
   }),
 };
 

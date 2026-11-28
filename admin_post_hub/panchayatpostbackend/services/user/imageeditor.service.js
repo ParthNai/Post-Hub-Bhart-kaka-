@@ -6,7 +6,9 @@ const {
   Festival,
   Frame,
   Image,
+  Subcategory,
 } = require("../../models");
+const { getCurrentWeekday, getUserCategory, isSubcategoryVisible } = require("./category.service");
 
 const all = async (query, userId, userType) => {
   const { festivalId, categoryId, subCategoryId, isElection } = query;
@@ -29,6 +31,19 @@ const all = async (query, userId, userType) => {
         })
       );
     } else {
+      if (subCategoryId) {
+        const [subcategory, userCategory] = await Promise.all([
+          Subcategory.findById(subCategoryId),
+          getUserCategory(userId),
+        ]);
+        if (!isSubcategoryVisible(subcategory, userCategory, getCurrentWeekday())) {
+          return {
+            status: httpStatus.NOT_FOUND,
+            message: "Subcategory not found",
+          };
+        }
+      }
+
       const tem = await Image.find({
         subcategoryId: subCategoryId,
       });

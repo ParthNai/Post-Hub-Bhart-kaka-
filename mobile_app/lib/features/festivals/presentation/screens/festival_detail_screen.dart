@@ -109,7 +109,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                 ),
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  _executePhotoPick(ImageSource.camera);
+                  _executePhotoPick(ImageSource.camera, setSheetState);
                 },
               ),
               ListTile(
@@ -130,7 +130,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                 ),
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  _executePhotoPick(ImageSource.gallery);
+                  _executePhotoPick(ImageSource.gallery, setSheetState);
                 },
               ),
               if (_customPhotoUrl != null ||
@@ -173,7 +173,10 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
     );
   }
 
-  Future<void> _executePhotoPick(ImageSource source) async {
+  Future<void> _executePhotoPick(
+    ImageSource source, [
+    void Function(void Function())? setSheetState,
+  ]) async {
     try {
       final picker = ImagePicker();
       final picked = await picker.pickImage(
@@ -219,6 +222,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                   bytes,
                   fileName: picked.name,
                   backgroundRemoved: false,
+                  setSheetState: setSheetState,
                 );
               },
             ),
@@ -237,6 +241,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
         cutoutBytes,
         fileName: '${fileStem}_cutout.png',
         backgroundRemoved: true,
+        setSheetState: setSheetState,
       );
     } catch (e) {
       if (mounted) {
@@ -254,6 +259,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
     Uint8List bytes, {
     required String fileName,
     required bool backgroundRemoved,
+    void Function(void Function())? setSheetState,
   }) async {
     if (!mounted) return;
 
@@ -267,6 +273,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
     setState(() {
       _customPhotoUrl = dataUrl;
     });
+    setSheetState?.call(() {});
 
     if (_currentUser != null) {
       try {
@@ -283,6 +290,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
           setState(() {
             _currentUser = updated;
           });
+          setSheetState?.call(() {});
         }
       } catch (error) {
         if (mounted) {
@@ -368,10 +376,38 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Allow receiving FestivalItem via ModalRoute settings arguments if not provided via constructor
+    // Allow receiving FestivalItem (or Map fallback) via ModalRoute settings arguments
     final routeArgs = ModalRoute.of(context)?.settings.arguments;
-    if (widget.festival == null && routeArgs is FestivalItem) {
-      _currentFestival = routeArgs;
+    if (widget.festival == null) {
+      if (routeArgs is FestivalItem) {
+        _currentFestival = routeArgs;
+      } else if (routeArgs is Map) {
+        final title = (routeArgs['title'] ?? routeArgs['name'] ?? 'Poster')
+            .toString();
+        final imageAsset = (routeArgs['imageAsset'] ?? '').toString();
+        final isEditable = routeArgs['isEditable'] == true;
+        if (imageAsset.isNotEmpty) {
+          _currentFestival = FestivalItem(
+            id: 'custom_${imageAsset.hashCode}',
+            name: title,
+            nameGu: title,
+            nameHi: title,
+            dateDisplay: '',
+            category: 'custom',
+            categoryName: title,
+            imageAsset: imageAsset,
+            isEditable: isEditable,
+            templateCount: 1,
+            posterTemplates: [
+              FestivalPosterTemplate(
+                id: 'custom_0',
+                title: title,
+                imageAsset: imageAsset,
+              ),
+            ],
+          );
+        }
+      }
     }
   }
 
@@ -405,29 +441,6 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
         curve: Curves.easeInOut,
       );
     }
-  }
-
-  void _shareFestival() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.share_rounded, color: Colors.white, size: 20),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                '${_currentFestival.name} link copied to share with community!',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: const Color(0xFF6D28D9),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 3),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-    );
   }
 
   void _showPosterCustomizationSheet(
@@ -478,6 +491,8 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
       final messenger = ScaffoldMessenger.of(context);
 
       try {
+        await WidgetsBinding.instance.endOfFrame;
+        await Future<void>.delayed(const Duration(milliseconds: 120));
         await WidgetsBinding.instance.endOfFrame;
         final bytes = await _posterExportService.captureBoundaryToBytes(
           _posterPreviewKey,
@@ -758,7 +773,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                                         (_customPhotoUrl != null &&
                                             _customPhotoUrl!.isNotEmpty)
                                         ? _customPhotoUrl
-                                        : _currentUser?.profilePhotoUrl,
+                                        : null,
                                     onTapPhoto: () =>
                                         _pickUserPhoto(setSheetState),
                                   ),
@@ -1346,11 +1361,6 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                           // Hero Celebration Banner
                           _buildHeroBanner(context, s),
 
-                          const SizedBox(height: 20.0),
-
-                          // About This Festival
-                          _buildAboutSection(s),
-
                           const SizedBox(height: 24.0),
 
                           // Create Festival Posts Header & 2-Col Grid
@@ -1799,7 +1809,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                   ),
                   const SizedBox(height: 14.0),
 
-                  // Two Action Buttons: Explore Designs -> & Share Festival
+                  // Action Button: Explore Designs ->
                   Row(
                     children: [
                       // Explore Designs
@@ -1838,44 +1848,6 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8.0),
-
-                      // Share Festival
-                      Flexible(
-                        child: OutlinedButton.icon(
-                          key: const ValueKey('share_festival_button'),
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            foregroundColor: const Color(0xFF1E293B),
-                            side: BorderSide.none,
-                            elevation: 2.0,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12.0,
-                              vertical: 8.0,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(20.0),
-                            ),
-                          ),
-                          icon: const Icon(
-                            Icons.share_outlined,
-                            size: 13.0,
-                            color: Color(0xFF1E293B),
-                          ),
-                          label: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              s.shareFestivalButton,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12.0,
-                                color: Color(0xFF1E293B),
-                              ),
-                            ),
-                          ),
-                          onPressed: _shareFestival,
-                        ),
-                      ),
                     ],
                   ),
                 ],
@@ -1884,159 +1856,6 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
           ],
         ),
       ),
-    );
-  }
-
-  // 4. About This Festival
-  Widget _buildAboutSection(AppStrings s) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Section Header with purple indicator
-        Row(
-          children: [
-            Container(
-              width: 4.0,
-              height: 16.0,
-              decoration: BoxDecoration(
-                color: const Color(0xFF7C3AED),
-                borderRadius: BorderRadius.circular(2.0),
-              ),
-            ),
-            const SizedBox(width: 8.0),
-            Expanded(
-              child: Text(
-                s.aboutThisFestivalHeader,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 16.0,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF1E293B),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10.0),
-
-        // About Card
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(14.0),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF5F3FF),
-            borderRadius: BorderRadius.circular(16.0),
-            border: Border.all(color: const Color(0xFFEDE9FE)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Description
-              Text(
-                _currentFestival.aboutText ?? s.aboutFestivalDesc,
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  height: 1.45,
-                  color: Color(0xFF475569),
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(height: 14.0),
-
-              // Light divider
-              Container(height: 1.0, color: const Color(0xFFE2E8F0)),
-              const SizedBox(height: 12.0),
-
-              // 3-Column stats row
-              Row(
-                children: [
-                  // Col 1: Festival Category
-                  Expanded(
-                    child: _buildStatColumn(
-                      icon: Icons.grid_view_rounded,
-                      label: s.festivalCategoryLabel,
-                      value: _currentFestival.categoryName.isNotEmpty
-                          ? _currentFestival.categoryName
-                          : s.categoryCulturalValue,
-                    ),
-                  ),
-
-                  // Vertical divider
-                  Container(
-                    height: 32.0,
-                    width: 1.0,
-                    color: const Color(0xFFE2E8F0),
-                  ),
-
-                  // Col 2: Festival Date
-                  Expanded(
-                    child: _buildStatColumn(
-                      icon: Icons.calendar_month_outlined,
-                      label: s.festivalDateLabel,
-                      value: _currentFestival.dateDisplay,
-                    ),
-                  ),
-
-                  // Vertical divider
-                  Container(
-                    height: 32.0,
-                    width: 1.0,
-                    color: const Color(0xFFE2E8F0),
-                  ),
-
-                  // Col 3: Celebration Type
-                  Expanded(
-                    child: _buildStatColumn(
-                      icon: Icons.star_rounded,
-                      label: s.celebrationTypeLabel,
-                      value: _currentFestival.celebrationType.isNotEmpty
-                          ? _currentFestival.celebrationType
-                          : s.celebrationTypeValue,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStatColumn({
-    required IconData icon,
-    required String label,
-    required String value,
-  }) {
-    return Column(
-      children: [
-        Icon(icon, size: 18.0, color: const Color(0xFF7C3AED)),
-        const SizedBox(height: 4.0),
-        Text(
-          label,
-          textAlign: TextAlign.center,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontSize: 10.5,
-            color: Color(0xFF64748B),
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(height: 2.0),
-        Text(
-          value,
-          textAlign: TextAlign.center,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontSize: 12.0,
-            fontWeight: FontWeight.w700,
-            color: Color(0xFF6D28D9),
-          ),
-        ),
-      ],
     );
   }
 
@@ -2132,7 +1951,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
             crossAxisCount: 2,
             crossAxisSpacing: 10.0,
             mainAxisSpacing: 10.0,
-            childAspectRatio: 1.85,
+            childAspectRatio: 0.95,
           ),
           itemBuilder: (context, index) {
             final template = templates[index];
@@ -2164,13 +1983,15 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(14.0),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // Poster Graphic Asset
-              _buildAdaptiveImage(
-                template.imageAsset,
-                fit: BoxFit.cover,
+          child: Container(
+            color: const Color(0xFFF8FAFC),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Full Uncropped Poster Graphic Asset
+                _buildAdaptiveImage(
+                  template.imageAsset,
+                  fit: BoxFit.contain,
                 fallback: Container(
                   color: const Color(0xFFEDE9FE),
                   alignment: Alignment.center,
@@ -2253,7 +2074,8 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                   ),
                 ),
               ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -2514,20 +2336,9 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
               icon: Icons.home_outlined,
               activeIcon: Icons.home_rounded,
               label: s.navHome,
-              onTap: () {
-                Navigator.of(context).pushReplacementNamed(AppRoutes.home);
-              },
-            ),
-          ),
-          Expanded(
-            child: _buildBottomNavItem(
-              index: 1,
-              icon: Icons.calendar_month_outlined,
-              activeIcon: Icons.calendar_month_rounded,
-              label: s.navFestivals,
               isActive: true,
               onTap: () {
-                // Already on Festivals
+                Navigator.of(context).pushReplacementNamed(AppRoutes.home);
               },
             ),
           ),

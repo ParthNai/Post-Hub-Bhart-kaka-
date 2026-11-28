@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:panchayat_post/core/models/app_remote_config.dart';
@@ -30,6 +31,10 @@ class SplashScreen extends StatefulWidget {
 class _SplashScreenState extends State<SplashScreen> {
   late final AppInitService _initService;
   bool _hasNavigated = false;
+  bool _initReady = false;
+  bool _videoStarted = false;
+  bool _videoEnded = false;
+  Timer? _videoFallbackTimer;
   String _targetRoute = AppRoutes.welcome;
 
   @override
@@ -39,17 +44,72 @@ class _SplashScreenState extends State<SplashScreen> {
     _startStartupFlow();
   }
 
+  @override
+  void dispose() {
+    _videoFallbackTimer?.cancel();
+    super.dispose();
+  }
+
+  bool get _hasVideoPreloader {
+    final config = AppConfigService.instance.config;
+    return config.preloaderMediaType == 'video' &&
+        config.preloaderVideoUrl != null &&
+        config.preloaderVideoUrl!.isNotEmpty;
+  }
+
   Future<void> _startStartupFlow() async {
     final result = await _initService.initialize();
 
     if (!mounted || _hasNavigated) return;
     _targetRoute = _determineTargetRoute(result.sessionState);
+    _initReady = true;
+
+    // If a video preloader is configured, wait for the video to finish
+    // (or Skip) rather than cutting it off mid-playback.
+    if (_hasVideoPreloader && !_videoEnded) {
+      if (!_videoStarted) {
+        // Safety timeout in case video fails to start buffering
+        _videoFallbackTimer?.cancel();
+        _videoFallbackTimer = Timer(const Duration(seconds: 6), () {
+          if (!_videoStarted && !_hasNavigated) {
+            _navigate();
+          }
+        });
+      }
+      return;
+    }
+
     _navigate();
+  }
+
+  void _onVideoStarted(Duration? videoDuration) {
+    _videoStarted = true;
+    _videoFallbackTimer?.cancel();
+    // Play at least one full pass of the video before navigating.
+    final config = AppConfigService.instance.config;
+    if (config.preloaderVideoLoop) {
+      final configMs = (config.preloaderDurationSeconds * 1000).toInt();
+      final videoMs = videoDuration?.inMilliseconds ?? 0;
+      final waitMs = (videoMs > configMs ? videoMs : configMs).clamp(2500, 30000);
+      _videoFallbackTimer = Timer(Duration(milliseconds: waitMs), () {
+        _videoEnded = true;
+        if (_initReady) _navigate();
+      });
+    }
+  }
+
+  void _onVideoEnded() {
+    _videoEnded = true;
+    _videoFallbackTimer?.cancel();
+    if (_initReady) {
+      _navigate();
+    }
   }
 
   void _navigate() {
     if (_hasNavigated || !mounted) return;
     _hasNavigated = true;
+    _videoFallbackTimer?.cancel();
     Navigator.of(context).pushReplacementNamed(_targetRoute);
   }
 
@@ -92,13 +152,18 @@ class _SplashScreenState extends State<SplashScreen> {
               return Stack(
                 fit: StackFit.expand,
                 children: [
+                  // Fallback emblem preloader visible while video buffers
+                  _buildEmblemPreloader(context, config),
+
                   // Full-screen Video Preloader
                   VideoPreloaderView(
                     videoUrl: fullVideoUrl,
                     fit: config.preloaderVideoFit,
                     muted: config.preloaderVideoMuted,
                     loop: config.preloaderVideoLoop,
-                    onEnded: _navigate,
+                    onStarted: _onVideoStarted,
+                    onEnded: _onVideoEnded,
+                    onError: _onVideoEnded,
                   ),
 
                   // Optional Skip Button

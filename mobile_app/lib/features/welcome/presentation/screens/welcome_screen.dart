@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:panchayat_post/core/constants/app_assets.dart';
 import 'package:panchayat_post/core/constants/app_colors.dart';
 import '../widgets/welcome_action_buttons.dart';
 import '../widgets/welcome_background_painter.dart';
@@ -25,9 +24,9 @@ class WelcomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.dark,
-        statusBarBrightness: Brightness.light,
+        statusBarColor: Colors.black,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
         systemNavigationBarColor: Colors.transparent,
         systemNavigationBarIconBrightness: Brightness.dark,
       ),
@@ -47,21 +46,7 @@ class WelcomeScreen extends StatelessWidget {
               ),
             ),
 
-            // 2. Bottom Village & Panchayat Bhawan silhouette illustration
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: 165,
-              child: Image.asset(
-                AppAssets.welcomeVillageFooter,
-                fit: BoxFit.cover,
-                alignment: Alignment.bottomCenter,
-                filterQuality: FilterQuality.high,
-              ),
-            ),
-
-            // 3. Foreground scrollable content respecting safe areas
+            // 2. Foreground scrollable content respecting safe areas
             SafeArea(
               child: LayoutBuilder(
                 builder: (context, constraints) {

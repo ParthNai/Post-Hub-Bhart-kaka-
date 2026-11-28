@@ -1,21 +1,15 @@
 import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:panchayat_post/core/constants/app_assets.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
 import 'package:panchayat_post/core/widgets/legal_dialog_helper.dart';
 import 'package:panchayat_post/features/auth/data/auth_service.dart';
-import 'package:panchayat_post/features/auth/presentation/widgets/four_digit_pin_field.dart';
+import 'package:panchayat_post/features/auth/domain/models/user_form_schema.dart';
 
 /// Screen 03: Create Account / Registration Screen.
-/// Redesigned with a minimal, spacious UI featuring:
-/// - Compact header with circular back navigation
-/// - Centered original Panchayat Post brand mark
-/// - English default typography and styling
-/// - Clean full name & username fields with live availability check
-/// - Two independent 4-digit PIN input components with auto-advance and secure masking
-/// - Interactive Terms & Privacy Policy integration
-/// - High-contrast primary action button and seamless Login navigation
+/// Driven dynamically by `GET /api/app/config/user-form`.
 class CreateAccountScreen extends StatefulWidget {
   const CreateAccountScreen({
     super.key,
@@ -33,24 +27,28 @@ class CreateAccountScreen extends StatefulWidget {
 class _CreateAccountScreenState extends State<CreateAccountScreen> {
   final _formKey = GlobalKey<FormState>();
 
-  final _fullNameController = TextEditingController();
-  final _usernameController = TextEditingController();
-
-  String _pin = '';
-  String _confirmPin = '';
-  String? _pinError;
-  String? _confirmPinError;
-
   late final AuthService _authService;
+
+  UserFormSchema? _schema;
+  bool _isLoadingSchema = true;
+  String? _schemaError;
+
+  // Controllers for systemFields and shared/category text fields
+  final Map<String, TextEditingController> _controllers = {};
+  final TextEditingController _confirmPinController = TextEditingController();
+
+  // Values for non-text fields (e.g. image URLs/data URIs)
+  final Map<String, String> _imageValues = {};
+  final Map<String, String> _imageNames = {};
+  final Map<String, String?> _fieldErrors = {};
+
+  String? _selectedCategoryKey;
+  bool _obscurePin = true;
+  bool _obscureConfirmPin = true;
 
   bool _termsAccepted = false;
   bool _showTermsError = false;
-
-  bool _isLoading = false;
-  bool _isCheckingUsername = false;
-  bool? _isUsernameAvailable;
-  String? _usernameFeedback;
-  Timer? _debounceTimer;
+  bool _isSubmitting = false;
 
   late final TapGestureRecognizer _termsRecognizer;
   late final TapGestureRecognizer _privacyRecognizer;
@@ -59,138 +57,217 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   void initState() {
     super.initState();
     _authService = widget.authService ?? AuthService();
-    _usernameController.addListener(_onUsernameChanged);
 
     _termsRecognizer = TapGestureRecognizer()
-      ..onTap = () => LegalDialogHelper.showPolicyDialog(context, isPrivacy: false);
+      ..onTap =
+          () => LegalDialogHelper.showPolicyDialog(context, isPrivacy: false);
     _privacyRecognizer = TapGestureRecognizer()
-      ..onTap = () => LegalDialogHelper.showPolicyDialog(context, isPrivacy: true);
+      ..onTap =
+          () => LegalDialogHelper.showPolicyDialog(context, isPrivacy: true);
+
+    _loadSchema();
   }
 
   @override
   void dispose() {
-    _debounceTimer?.cancel();
-    _usernameController.removeListener(_onUsernameChanged);
-    _fullNameController.dispose();
-    _usernameController.dispose();
+    for (final c in _controllers.values) {
+      c.dispose();
+    }
+    _confirmPinController.dispose();
     _termsRecognizer.dispose();
     _privacyRecognizer.dispose();
     super.dispose();
   }
 
-  void _onUsernameChanged() {
-    final text = _usernameController.text.trim();
-    _debounceTimer?.cancel();
+  TextEditingController _controllerFor(String key) {
+    return _controllers.putIfAbsent(key, () => TextEditingController());
+  }
 
-    if (text.isEmpty) {
-      if (mounted) {
-        setState(() {
-          _isCheckingUsername = false;
-          _isUsernameAvailable = null;
-          _usernameFeedback = null;
-        });
-      }
-      return;
-    }
-
-    if (!AuthService.isUsernameFormatValid(text)) {
-      if (mounted) {
-        setState(() {
-          _isCheckingUsername = false;
-          _isUsernameAvailable = false;
-          _usernameFeedback = 'Username must be 3-30 letters, numbers, or _';
-        });
-      }
-      return;
-    }
-
+  Future<void> _loadSchema() async {
     setState(() {
-      _isCheckingUsername = true;
-      _usernameFeedback = null;
+      _isLoadingSchema = true;
+      _schemaError = null;
     });
 
-    _debounceTimer = Timer(const Duration(milliseconds: 300), () async {
-      try {
-        final available = await _authService.checkUsernameAvailability(text);
-        if (mounted) {
-          setState(() {
-            _isCheckingUsername = false;
-            _isUsernameAvailable = available;
-            _usernameFeedback = available
-                ? 'Username is available'
-                : 'This username is already taken';
-          });
-        }
-      } catch (_) {
-        if (mounted) {
-          setState(() {
-            _isCheckingUsername = false;
-          });
-        }
+    try {
+      final schema = await _authService.fetchUserFormSchema();
+      if (!mounted) return;
+      setState(() {
+        _schema = schema;
+        _isLoadingSchema = false;
+      });
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _schemaError = e.message;
+        _isLoadingSchema = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _schemaError = 'Could not load registration form: $e';
+        _isLoadingSchema = false;
+      });
+    }
+  }
+
+  UserFormCategoryDef? get _selectedCategoryDef {
+    final schema = _schema;
+    final key = _selectedCategoryKey;
+    if (schema == null || key == null || key.isEmpty) return null;
+    for (final cat in schema.categories) {
+      if (cat.key == key) return cat;
+    }
+    return null;
+  }
+
+  void _onCategoryChanged(String? newKey) {
+    if (newKey == _selectedCategoryKey) return;
+    final previousCat = _selectedCategoryDef;
+    if (previousCat != null) {
+      for (final f in previousCat.fields) {
+        _controllers[f.key]?.clear();
+        _imageValues.remove(f.key);
+        _imageNames.remove(f.key);
+        _fieldErrors.remove(f.key);
       }
+    }
+    setState(() {
+      _selectedCategoryKey = newKey;
+      _fieldErrors.remove(_schema?.categoryField?.key ?? 'userCategory');
     });
   }
 
-  Future<void> _handleRegister() async {
-    // Dismiss soft keyboard
-    FocusScope.of(context).unfocus();
+  Future<void> _pickImageForField(UserFormFieldDef field) async {
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 85,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      final uploadedStr = await _authService.saveProfilePhoto(
+        userId: 'register_temp',
+        imageBytes: bytes,
+        fileName: picked.name,
+      );
+      if (!mounted) return;
+      setState(() {
+        _imageValues[field.key] = uploadedStr;
+        _imageNames[field.key] = picked.name;
+        _fieldErrors.remove(field.key);
+      });
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not pick image: $e'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
+    }
+  }
 
-    // Reset inline PIN & Terms errors
+  Future<void> _handleRegister() async {
+    FocusScope.of(context).unfocus();
+    final schema = _schema;
+    if (schema == null) return;
+
     setState(() {
-      _pinError = null;
-      _confirmPinError = null;
+      _fieldErrors.clear();
       _showTermsError = false;
     });
 
-    bool isValid = _formKey.currentState!.validate();
+    bool isValid = _formKey.currentState?.validate() ?? false;
 
-    // Validate 4-digit PIN
-    if (_pin.length != 4) {
-      setState(() => _pinError = 'Please enter a complete 4-digit PIN');
-      isValid = false;
-    } else if (!AuthService.validatePinFormat(_pin)) {
-      setState(() => _pinError = 'PIN must contain exactly 4 numeric digits');
-      isValid = false;
+    // Validate image fields (which aren't TextFormFields)
+    if (schema.enabled) {
+      final activeCustomFields = <UserFormFieldDef>[
+        ...schema.fields,
+        if (_selectedCategoryDef != null) ..._selectedCategoryDef!.fields,
+      ];
+      for (final f in activeCustomFields) {
+        if (f.type == 'image' && f.required) {
+          final val = _imageValues[f.key] ?? '';
+          if (val.isEmpty) {
+            _fieldErrors[f.key] = '${f.label} is required';
+            isValid = false;
+          }
+        }
+      }
+      if (schema.categoryField != null &&
+          schema.categoryField!.required &&
+          (_selectedCategoryKey == null || _selectedCategoryKey!.isEmpty)) {
+        _fieldErrors[schema.categoryField!.key] =
+            'Please select ${schema.categoryField!.label}';
+        isValid = false;
+      }
     }
 
-    // Validate Confirm PIN
-    if (_confirmPin.length != 4) {
-      setState(() => _confirmPinError = 'Please confirm your 4-digit PIN');
-      isValid = false;
-    } else if (_pin != _confirmPin) {
-      setState(() => _confirmPinError = 'PINs do not match');
-      isValid = false;
-    }
-
-    // Validate Terms acceptance
     if (!_termsAccepted) {
       setState(() => _showTermsError = true);
       isValid = false;
     }
 
-    if (!isValid) return;
-
-    if (_isUsernameAvailable == false) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_usernameFeedback ?? 'This username is already taken'),
-          backgroundColor: const Color(0xFFDC2626),
-        ),
-      );
+    if (!isValid) {
+      setState(() {});
       return;
     }
 
-    setState(() => _isLoading = true);
+    final name = _controllerFor('name').text.trim();
+    final mobile = _controllerFor('mobile').text.trim();
+    final pin = _controllerFor('pin').text;
+
+    final customDetails = <String, dynamic>{};
+    if (schema.enabled) {
+      final activeFields = <UserFormFieldDef>[
+        ...schema.fields,
+        if (_selectedCategoryDef != null) ..._selectedCategoryDef!.fields,
+      ];
+      for (final f in activeFields) {
+        if (f.type == 'image') {
+          final imgVal = _imageValues[f.key];
+          if (imgVal != null && imgVal.isNotEmpty) {
+            customDetails[f.key] = imgVal;
+          }
+        } else {
+          final rawVal = _controllerFor(f.key).text.trim();
+          if (rawVal.isNotEmpty) {
+            if (f.type == 'number') {
+              customDetails[f.key] = num.tryParse(rawVal) ?? rawVal;
+            } else {
+              customDetails[f.key] = rawVal;
+            }
+          }
+        }
+      }
+    }
+
+    setState(() => _isSubmitting = true);
 
     try {
       final user = await _authService.registerUser(
-        fullName: _fullNameController.text.trim(),
-        username: _usernameController.text.trim(),
-        password: _pin,
+        fullName: name,
+        username: mobile,
+        password: pin,
+        userCategory: schema.enabled ? _selectedCategoryKey : null,
+        customDetails:
+            schema.enabled && customDetails.isNotEmpty ? customDetails : null,
       );
 
       if (!mounted) return;
-      setState(() => _isLoading = false);
+      setState(() => _isSubmitting = false);
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -214,22 +291,26 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
       }
     } on AuthException catch (e) {
       if (!mounted) return;
-      setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message),
-          backgroundColor: const Color(0xFFDC2626),
-        ),
-      );
-    } catch (_) {
+      setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: const Color(0xFFDC2626),
+          ),
+        );
+    } catch (e) {
       if (!mounted) return;
-      setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('An error occurred. Please try again.'),
-          backgroundColor: Color(0xFFDC2626),
-        ),
-      );
+      setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Registration error: $e'),
+            backgroundColor: const Color(0xFFDC2626),
+          ),
+        );
     }
   }
 
@@ -245,424 +326,319 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-      body: Stack(
-        children: [
-          // Subtle soft pastel waves at corners
-          Positioned(
-            top: 0,
-            right: 0,
-            child: IgnorePointer(
-              child: CustomPaint(
-                size: const Size(220, 180),
-                painter: _TopRightWavePainter(),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Back button
+              Row(
+                children: [
+                  Material(
+                    color: const Color(0xFFF8FAFC),
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () {
+                        if (Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        } else {
+                          Navigator.of(context)
+                              .pushReplacementNamed(AppRoutes.welcome);
+                        }
+                      },
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: const Icon(
+                          Icons.arrow_back_ios_new_rounded,
+                          size: 16,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ),
-          Positioned(
-            bottom: 0,
-            left: 0,
-            child: IgnorePointer(
-              child: CustomPaint(
-                size: const Size(200, 160),
-                painter: _BottomLeftWavePainter(),
-              ),
-            ),
-          ),
+              const SizedBox(height: 12),
 
-          // Main form content
-          SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 12.0),
-              physics: const ClampingScrollPhysics(),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Back button row
-                    Row(
-                      children: [
-                        GestureDetector(
-                          onTap: _navigateToLogin,
-                          behavior: HitTestBehavior.opaque,
-                          child: Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF3E8FF),
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: const Color(0xFF9333EA).withValues(alpha: 0.08),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            alignment: Alignment.center,
-                            child: const Icon(
-                              Icons.arrow_back_rounded,
-                              color: Color(0xFF6B21A8),
-                              size: 20,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    // Centered original brand logo
-                    Center(
-                      child: Image.asset(
-                        AppAssets.panchayatLogo,
-                        height: 72,
-                        fit: BoxFit.contain,
-                        errorBuilder: (context, error, stackTrace) => Image.asset(
-                          AppAssets.panchayatLogoOriginal,
-                          height: 72,
-                          fit: BoxFit.contain,
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 18),
-
-                    // Title
-                    const Text(
-                      'Create your account',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF0F172A),
-                        letterSpacing: -0.5,
-                      ),
-                    ),
-
-                    const SizedBox(height: 8),
-
-                    // Subtitle
-                    const Text(
-                      'Join Panchayat Post and create beautiful\nposts for your community.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Color(0xFF64748B),
-                        height: 1.45,
-                        fontWeight: FontWeight.w400,
-                      ),
-                    ),
-
-                    const SizedBox(height: 28),
-
-                    // 1. Full Name
-                    _buildFieldLabel(
-                      icon: Icons.person_rounded,
-                      label: 'Full Name',
-                    ),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      controller: _fullNameController,
-                      textCapitalization: TextCapitalization.words,
-                      keyboardType: TextInputType.name,
-                      textInputAction: TextInputAction.next,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        color: Color(0xFF0F172A),
-                        fontWeight: FontWeight.w500,
-                      ),
-                      decoration: _buildInputDecoration(
-                        hintText: 'Enter your full name',
-                        prefixIcon: Icons.person_outline_rounded,
-                      ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Please enter your full name';
-                        }
-                        if (value.trim().length < 2) {
-                          return 'Full name must be at least 2 characters';
-                        }
-                        return null;
-                      },
-                    ),
-
-                    const SizedBox(height: 20),
-
-                    // 2. Username
-                    _buildFieldLabel(
-                      icon: Icons.alternate_email_rounded,
-                      label: 'Username',
-                    ),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      controller: _usernameController,
-                      keyboardType: TextInputType.text,
-                      textInputAction: TextInputAction.next,
-                      autocorrect: false,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        color: Color(0xFF0F172A),
-                        fontWeight: FontWeight.w500,
-                      ),
-                      decoration: _buildInputDecoration(
-                        hintText: 'Choose a username',
-                        prefixIcon: Icons.alternate_email_rounded,
-                      ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Please enter a username';
-                        }
-                        if (value.trim().length < 3) {
-                          return 'Username must be at least 3 characters';
-                        }
-                        if (!AuthService.isUsernameFormatValid(value.trim())) {
-                          return 'Only letters, numbers, and _ are allowed';
-                        }
-                        return null;
-                      },
-                    ),
-
-                    // Username helper row
-                    const SizedBox(height: 6),
-                    _buildUsernameHelper(),
-
-                    const SizedBox(height: 20),
-
-                    // 3. Create 4-digit PIN
-                    _buildFieldLabel(
-                      icon: Icons.lock_rounded,
-                      label: 'Create 4-digit PIN',
-                    ),
-                    const SizedBox(height: 10),
-                    FourDigitPinField(
-                      obscureText: true,
-                      hasError: _pinError != null,
-                      errorMessage: _pinError,
-                      onChanged: (pin) {
-                        setState(() {
-                          _pin = pin;
-                          if (pin.length == 4) _pinError = null;
-                        });
-                      },
-                    ),
-
-                    const SizedBox(height: 20),
-
-                    // 4. Confirm 4-digit PIN
-                    _buildFieldLabel(
-                      icon: Icons.lock_rounded,
-                      label: 'Confirm 4-digit PIN',
-                    ),
-                    const SizedBox(height: 10),
-                    FourDigitPinField(
-                      obscureText: true,
-                      hasError: _confirmPinError != null,
-                      errorMessage: _confirmPinError,
-                      onChanged: (pin) {
-                        setState(() {
-                          _confirmPin = pin;
-                          if (pin.length == 4) _confirmPinError = null;
-                        });
-                      },
-                    ),
-
-                    const SizedBox(height: 20),
-
-                    // 5. Terms & Conditions Checkbox
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width: 24,
-                          height: 24,
-                          child: Checkbox(
-                            value: _termsAccepted,
-                            activeColor: const Color(0xFF0056D2),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(5),
-                            ),
-                            side: BorderSide(
-                              color: _showTermsError
-                                  ? const Color(0xFFEF4444)
-                                  : const Color(0xFF94A3B8),
-                              width: 1.5,
-                            ),
-                            onChanged: (val) {
-                              setState(() {
-                                _termsAccepted = val ?? false;
-                                if (_termsAccepted) _showTermsError = false;
-                              });
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 2.0),
-                            child: RichText(
-                              text: TextSpan(
-                                style: const TextStyle(
-                                  fontSize: 13.5,
-                                  color: Color(0xFF475569),
-                                  height: 1.4,
-                                ),
-                                children: [
-                                  const TextSpan(text: 'I agree to the '),
-                                  TextSpan(
-                                    text: 'Terms & Conditions',
-                                    style: const TextStyle(
-                                      color: Color(0xFF0056D2),
-                                      fontWeight: FontWeight.w600,
-                                      decoration: TextDecoration.underline,
-                                    ),
-                                    recognizer: _termsRecognizer,
-                                  ),
-                                  const TextSpan(text: ' and '),
-                                  TextSpan(
-                                    text: 'Privacy Policy',
-                                    style: const TextStyle(
-                                      color: Color(0xFF0056D2),
-                                      fontWeight: FontWeight.w600,
-                                      decoration: TextDecoration.underline,
-                                    ),
-                                    recognizer: _privacyRecognizer,
-                                  ),
-                                  const TextSpan(text: '.'),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (_showTermsError) ...[
-                      const SizedBox(height: 6),
-                      const Padding(
-                        padding: EdgeInsets.only(left: 34.0),
-                        child: Text(
-                          'Please agree to the Terms & Conditions and Privacy Policy.',
-                          style: TextStyle(
-                            color: Color(0xFFEF4444),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
-
-                    const SizedBox(height: 28),
-
-                    // Primary Action Button: "Create Account ->"
-                    SizedBox(
-                      height: 52,
-                      child: ElevatedButton(
-                        onPressed: _isLoading ? null : _handleRegister,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF0056D2),
-                          foregroundColor: Colors.white,
-                          disabledBackgroundColor: const Color(0xFF93C5FD),
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        child: _isLoading
-                            ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.5,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    'Create Account',
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 0.2,
-                                    ),
-                                  ),
-                                  SizedBox(width: 8),
-                                  Icon(
-                                    Icons.arrow_forward_rounded,
-                                    size: 19,
-                                  ),
-                                ],
-                              ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 28),
-
-                    // Footer divider and login link
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        return Row(
-                          children: [
-                            const Expanded(
-                              child: Divider(
-                                color: Color(0xFFE2E8F0),
-                                thickness: 1,
-                              ),
-                            ),
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: constraints.maxWidth > 60
-                                    ? constraints.maxWidth - 40
-                                    : constraints.maxWidth,
-                              ),
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 8.0),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Text(
-                                        'Already have an account? ',
-                                        style: TextStyle(
-                                          fontSize: 13.5,
-                                          color: Color(0xFF64748B),
-                                          fontWeight: FontWeight.w400,
-                                        ),
-                                      ),
-                                      GestureDetector(
-                                        onTap: _navigateToLogin,
-                                        child: const Text(
-                                          'Log in',
-                                          style: TextStyle(
-                                            fontSize: 13.5,
-                                            color: Color(0xFF0056D2),
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const Expanded(
-                              child: Divider(
-                                color: Color(0xFFE2E8F0),
-                                thickness: 1,
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-
-                    const SizedBox(height: 24),
-                  ],
+              // Brand logo
+              Center(
+                child: Image.asset(
+                  AppAssets.panchayatLogo,
+                  height: 72,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => Image.asset(
+                    AppAssets.panchayatLogoOriginal,
+                    height: 72,
+                    fit: BoxFit.contain,
+                  ),
                 ),
               ),
+              const SizedBox(height: 18),
+
+              const Text(
+                'Create your account',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF0F172A),
+                  letterSpacing: -0.5,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Join Panchayat Post and create beautiful\nposts for your community.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Color(0xFF64748B),
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 24),
+
+              if (_isLoadingSchema)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 48.0),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_schemaError != null || _schema == null)
+                _buildSchemaErrorCard()
+              else
+                _buildDynamicForm(_schema!),
+
+              const SizedBox(height: 22),
+
+              // Login Link
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Text(
+                    'Already have an account? ',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Color(0xFF64748B),
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: _navigateToLogin,
+                    child: const Text(
+                      'Log in',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0056D2),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSchemaErrorCard() {
+    return Container(
+      padding: const EdgeInsets.all(20.0),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(14.0),
+        border: Border.all(color: const Color(0xFFFECACA)),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.error_outline_rounded,
+            size: 36,
+            color: Color(0xFFDC2626),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            _schemaError ?? 'Could not load registration form.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF991B1B),
+            ),
+          ),
+          const SizedBox(height: 14),
+          ElevatedButton.icon(
+            onPressed: _loadSchema,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF0056D2),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('Retry'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDynamicForm(UserFormSchema schema) {
+    final selectedCat = _selectedCategoryDef;
+
+    return Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 1. System fields from API schema (name, mobile, pin)
+          for (final field in schema.systemFields) ...[
+            _buildFieldWidget(field),
+            if (field.type == 'pin' || field.key == 'pin') ...[
+              const SizedBox(height: 16),
+              _buildConfirmPinField(),
+            ],
+            const SizedBox(height: 16),
+          ],
+
+          // 2. Admin-configured shared fields & category selector (only when enabled == true)
+          if (schema.enabled) ...[
+            for (final field in schema.fields) ...[
+              _buildFieldWidget(field),
+              const SizedBox(height: 16),
+            ],
+            if (schema.categoryField != null) ...[
+              _buildCategorySelector(schema.categoryField!),
+              const SizedBox(height: 16),
+            ],
+            if (selectedCat != null)
+              for (final field in selectedCat.fields) ...[
+                _buildFieldWidget(field),
+                const SizedBox(height: 16),
+              ],
+          ],
+
+          // 3. Terms & Conditions Checkbox
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 24,
+                height: 24,
+                child: Checkbox(
+                  value: _termsAccepted,
+                  activeColor: const Color(0xFF0056D2),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  side: BorderSide(
+                    color: _showTermsError
+                        ? const Color(0xFFEF4444)
+                        : const Color(0xFF94A3B8),
+                    width: 1.5,
+                  ),
+                  onChanged: (val) {
+                    setState(() {
+                      _termsAccepted = val ?? false;
+                      if (_termsAccepted) _showTermsError = false;
+                    });
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 2.0),
+                  child: RichText(
+                    text: TextSpan(
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        color: Color(0xFF475569),
+                        height: 1.4,
+                      ),
+                      children: [
+                        const TextSpan(text: 'I agree to the '),
+                        TextSpan(
+                          text: 'Terms & Conditions',
+                          style: const TextStyle(
+                            color: Color(0xFF0056D2),
+                            fontWeight: FontWeight.w600,
+                            decoration: TextDecoration.underline,
+                          ),
+                          recognizer: _termsRecognizer,
+                        ),
+                        const TextSpan(text: ' and '),
+                        TextSpan(
+                          text: 'Privacy Policy',
+                          style: const TextStyle(
+                            color: Color(0xFF0056D2),
+                            fontWeight: FontWeight.w600,
+                            decoration: TextDecoration.underline,
+                          ),
+                          recognizer: _privacyRecognizer,
+                        ),
+                        const TextSpan(text: '.'),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (_showTermsError) ...[
+            const SizedBox(height: 6),
+            const Padding(
+              padding: EdgeInsets.only(left: 34.0),
+              child: Text(
+                'Please agree to the Terms & Conditions and Privacy Policy.',
+                style: TextStyle(
+                  color: Color(0xFFEF4444),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 24),
+
+          // Submit button
+          SizedBox(
+            height: 52,
+            child: ElevatedButton(
+              onPressed: _isSubmitting ? null : _handleRegister,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0056D2),
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: const Color(0xFF93C5FD),
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              child: _isSubmitting
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text(
+                      'Create Account →',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
             ),
           ),
         ],
@@ -670,25 +646,285 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     );
   }
 
-  Widget _buildFieldLabel({
-    required IconData icon,
-    required String label,
-  }) {
+  Widget _buildCategorySelector(UserFormCategoryField catField) {
+    final err = _fieldErrors[catField.key];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildFieldLabel(
+          icon: Icons.category_rounded,
+          label: catField.required ? '${catField.label} *' : catField.label,
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          initialValue: _selectedCategoryKey,
+          decoration: _buildInputDecoration(
+            hintText: 'Select ${catField.label}',
+            prefixIcon: Icons.category_outlined,
+          ).copyWith(errorText: err),
+          items: catField.options
+              .map(
+                (opt) => DropdownMenuItem<String>(
+                  value: opt.key,
+                  child: Text(opt.label),
+                ),
+              )
+              .toList(),
+          onChanged: _onCategoryChanged,
+          validator: (val) {
+            if (catField.required && (val == null || val.isEmpty)) {
+              return 'Please select ${catField.label}';
+            }
+            return null;
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildConfirmPinField() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildFieldLabel(icon: Icons.lock_rounded, label: 'Confirm PIN *'),
+        const SizedBox(height: 8),
+        TextFormField(
+          controller: _confirmPinController,
+          obscureText: _obscureConfirmPin,
+          maxLength: 100,
+          decoration: _buildInputDecoration(
+            hintText: 'Re-enter your PIN',
+            prefixIcon: Icons.lock_outline_rounded,
+          ).copyWith(
+            counterText: '',
+            suffixIcon: IconButton(
+              icon: Icon(
+                _obscureConfirmPin
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                color: const Color(0xFF64748B),
+              ),
+              onPressed: () =>
+                  setState(() => _obscureConfirmPin = !_obscureConfirmPin),
+            ),
+          ),
+          validator: (val) {
+            if (val == null || val.isEmpty) {
+              return 'Please confirm your PIN';
+            }
+            if (val != _controllerFor('pin').text) {
+              return 'PINs do not match';
+            }
+            return null;
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFieldWidget(UserFormFieldDef field) {
+    if (field.type == 'image') {
+      return _buildImageField(field);
+    }
+
+    final isPin = field.type == 'pin' || field.key == 'pin';
+    final isMobile = field.key == 'mobile' || field.type == 'phone';
+    final controller = _controllerFor(field.key);
+
+    TextInputType keyboardType = TextInputType.text;
+    IconData prefixIcon = Icons.edit_outlined;
+    int maxLines = 1;
+
+    switch (field.type) {
+      case 'textarea':
+        keyboardType = TextInputType.multiline;
+        prefixIcon = Icons.notes_rounded;
+        maxLines = 3;
+        break;
+      case 'number':
+        keyboardType = TextInputType.number;
+        prefixIcon = Icons.numbers_rounded;
+        break;
+      case 'email':
+        keyboardType = TextInputType.emailAddress;
+        prefixIcon = Icons.email_outlined;
+        break;
+      case 'phone':
+        keyboardType = TextInputType.phone;
+        prefixIcon = Icons.phone_outlined;
+        break;
+      case 'link':
+        keyboardType = TextInputType.url;
+        prefixIcon = Icons.link_rounded;
+        break;
+      case 'pin':
+        keyboardType = TextInputType.visiblePassword;
+        prefixIcon = Icons.lock_outline_rounded;
+        break;
+      default:
+        if (field.key == 'name') prefixIcon = Icons.person_outline_rounded;
+        if (isMobile) {
+          keyboardType = TextInputType.phone;
+          prefixIcon = Icons.phone_outlined;
+        }
+        break;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildFieldLabel(
+          icon: prefixIcon,
+          label: field.required ? '${field.label} *' : field.label,
+        ),
+        const SizedBox(height: 8),
+        TextFormField(
+          controller: controller,
+          obscureText: isPin ? _obscurePin : false,
+          keyboardType: keyboardType,
+          maxLines: isPin ? 1 : maxLines,
+          maxLength: isPin ? 100 : null,
+          decoration: _buildInputDecoration(
+            hintText: field.placeholder?.isNotEmpty == true
+                ? field.placeholder!
+                : 'Enter ${field.label}',
+            prefixIcon: prefixIcon,
+          ).copyWith(
+            counterText: '',
+            suffixIcon: isPin
+                ? IconButton(
+                    icon: Icon(
+                      _obscurePin
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      color: const Color(0xFF64748B),
+                    ),
+                    onPressed: () =>
+                        setState(() => _obscurePin = !_obscurePin),
+                  )
+                : null,
+          ),
+          validator: (value) {
+            final raw = value ?? '';
+            final trimmed = raw.trim();
+            if (field.required && trimmed.isEmpty) {
+              return '${field.label} is required';
+            }
+            if (trimmed.isEmpty) return null;
+
+            if (isPin && (raw.isEmpty || raw.length > 100)) {
+              return 'PIN must be 1 to 100 characters';
+            }
+            if (field.key == 'mobile' && !RegExp(r'^\d{10}$').hasMatch(trimmed)) {
+              return 'Enter a valid 10-digit mobile number';
+            }
+            if (field.type == 'email' &&
+                !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(trimmed)) {
+              return 'Enter a valid email address';
+            }
+            if (field.type == 'number' && num.tryParse(trimmed) == null) {
+              return 'Enter a valid number';
+            }
+            if (field.type == 'link' &&
+                !(trimmed.startsWith('http://') ||
+                    trimmed.startsWith('https://'))) {
+              return 'Enter a valid URL starting with http:// or https://';
+            }
+            return null;
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildImageField(UserFormFieldDef field) {
+    final hasImage = (_imageValues[field.key] ?? '').isNotEmpty;
+    final err = _fieldErrors[field.key];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildFieldLabel(
+          icon: Icons.image_outlined,
+          label: field.required ? '${field.label} *' : field.label,
+        ),
+        const SizedBox(height: 8),
+        InkWell(
+          onTap: () => _pickImageForField(field),
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: err != null
+                    ? const Color(0xFFDC2626)
+                    : const Color(0xFFE2E8F0),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  hasImage
+                      ? Icons.check_circle_rounded
+                      : Icons.add_photo_alternate_outlined,
+                  color: hasImage
+                      ? const Color(0xFF16A34A)
+                      : const Color(0xFF64748B),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    hasImage
+                        ? (_imageNames[field.key] ?? 'Image selected')
+                        : 'Tap to upload ${field.label}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: hasImage
+                          ? const Color(0xFF0F172A)
+                          : const Color(0xFF64748B),
+                    ),
+                  ),
+                ),
+                if (hasImage)
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    onPressed: () {
+                      setState(() {
+                        _imageValues.remove(field.key);
+                        _imageNames.remove(field.key);
+                      });
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (err != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            err,
+            style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildFieldLabel({required IconData icon, required String label}) {
     return Row(
       children: [
-        Icon(
-          icon,
-          size: 18,
-          color: const Color(0xFF6366F1),
-        ),
-        const SizedBox(width: 8),
+        Icon(icon, size: 16, color: const Color(0xFF475569)),
+        const SizedBox(width: 6),
         Text(
           label,
           style: const TextStyle(
-            fontSize: 14.5,
+            fontSize: 13.5,
             fontWeight: FontWeight.w700,
-            color: Color(0xFF0F172A),
-            letterSpacing: -0.2,
+            color: Color(0xFF1E293B),
           ),
         ),
       ],
@@ -701,189 +937,27 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   }) {
     return InputDecoration(
       hintText: hintText,
-      hintStyle: const TextStyle(
-        fontSize: 14.5,
-        color: Color(0xFF94A3B8),
-        fontWeight: FontWeight.w400,
-      ),
-      prefixIcon: Icon(
-        prefixIcon,
-        color: const Color(0xFF94A3B8),
-        size: 20,
-      ),
+      hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 14),
+      prefixIcon: Icon(prefixIcon, size: 20, color: const Color(0xFF64748B)),
       filled: true,
-      fillColor: Colors.white,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+      fillColor: const Color(0xFFF8FAFC),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFF2563EB), width: 1.8),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFF0056D2), width: 1.5),
       ),
       errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFFEF4444), width: 1.2),
-      ),
-      focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFFEF4444), width: 1.8),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFDC2626)),
       ),
     );
   }
-
-  Widget _buildUsernameHelper() {
-    if (_isCheckingUsername) {
-      return const Row(
-        children: [
-          SizedBox(
-            width: 14,
-            height: 14,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: Color(0xFF6366F1),
-            ),
-          ),
-          SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              'Checking username availability...',
-              style: TextStyle(
-                color: Color(0xFF64748B),
-                fontSize: 12.5,
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    if (_isUsernameAvailable == true) {
-      return const Row(
-        children: [
-          Icon(Icons.check_circle_rounded, size: 15, color: Color(0xFF16A34A)),
-          SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              'Username is available',
-              style: TextStyle(
-                color: Color(0xFF16A34A),
-                fontSize: 12.5,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    if (_isUsernameAvailable == false) {
-      return Row(
-        children: [
-          const Icon(Icons.cancel_rounded, size: 15, color: Color(0xFFDC2626)),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              _usernameFeedback ?? 'This username is already taken',
-              style: const TextStyle(
-                color: Color(0xFFDC2626),
-                fontSize: 12.5,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    return const Row(
-      children: [
-        Icon(Icons.info_outline_rounded, size: 15, color: Color(0xFF6366F1)),
-        SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            'Your username will be used to log in.',
-            style: TextStyle(
-              color: Color(0xFF6366F1),
-              fontSize: 12.5,
-              fontWeight: FontWeight.w400,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Custom painter for the top-right subtle purple curved background accent.
-class _TopRightWavePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint1 = Paint()
-      ..color = const Color(0xFFF3E8FF).withValues(alpha: 0.7)
-      ..style = PaintingStyle.fill;
-
-    final paint2 = Paint()
-      ..color = const Color(0xFFEDE9FE).withValues(alpha: 0.5)
-      ..style = PaintingStyle.fill;
-
-    final path1 = Path()
-      ..moveTo(size.width * 0.25, 0)
-      ..quadraticBezierTo(
-        size.width * 0.45,
-        size.height * 0.7,
-        size.width,
-        size.height * 0.9,
-      )
-      ..lineTo(size.width, 0)
-      ..close();
-
-    final path2 = Path()
-      ..moveTo(size.width * 0.45, 0)
-      ..quadraticBezierTo(
-        size.width * 0.65,
-        size.height * 0.55,
-        size.width,
-        size.height * 0.75,
-      )
-      ..lineTo(size.width, 0)
-      ..close();
-
-    canvas.drawPath(path1, paint1);
-    canvas.drawPath(path2, paint2);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-/// Custom painter for the bottom-left subtle purple curved background accent.
-class _BottomLeftWavePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xFFF3E8FF).withValues(alpha: 0.6)
-      ..style = PaintingStyle.fill;
-
-    final path = Path()
-      ..moveTo(0, size.height * 0.2)
-      ..quadraticBezierTo(
-        size.width * 0.65,
-        size.height * 0.5,
-        size.width * 0.8,
-        size.height,
-      )
-      ..lineTo(0, size.height)
-      ..close();
-
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

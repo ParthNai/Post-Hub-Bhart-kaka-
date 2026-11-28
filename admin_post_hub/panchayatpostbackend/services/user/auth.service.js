@@ -1,5 +1,5 @@
 const httpStatus = require("http-status");
-const { User } = require("../../models");
+const { User, AppControl } = require("../../models");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const nodemailer = require("nodemailer");
@@ -17,6 +17,79 @@ const generateOtp = () => {
 };
 
 const register = async (data) => {
+  const appConfig = await AppControl.findOne({ key: "main_config" }).select("userForm").lean();
+  const userForm = appConfig && appConfig.userForm ? appConfig.userForm : {};
+  const categories = Array.isArray(userForm.categories) ? userForm.categories : [];
+  const fields = Array.isArray(userForm.fields) ? [...userForm.fields] : [];
+  let selectedCategory = null;
+  let userCategory = null;
+
+  if (userForm.enabled && categories.length) {
+    selectedCategory = categories.find((category) => category.key === data.userCategory);
+    if (!selectedCategory) {
+      return {
+        status: httpStatus.BAD_REQUEST,
+        message: "Select a valid user category.",
+      };
+    }
+    userCategory = selectedCategory.key;
+    fields.push(...(Array.isArray(selectedCategory.fields) ? selectedCategory.fields : []));
+  }
+
+  const submittedDetails = data.customDetails && typeof data.customDetails === "object" && !Array.isArray(data.customDetails)
+    ? data.customDetails
+    : {};
+  const allowedFields = userForm.enabled ? fields : [];
+  const customDetails = {};
+  for (const field of allowedFields) {
+    const rawValue = submittedDetails[field.key];
+    if (rawValue === undefined || rawValue === null || rawValue === "") {
+      if (!field.required) continue;
+      return {
+        status: httpStatus.BAD_REQUEST,
+        message: `${field.label} is required.`,
+      };
+    }
+    if (typeof rawValue !== "string" && typeof rawValue !== "number") {
+      return {
+        status: httpStatus.BAD_REQUEST,
+        message: `${field.label} must be submitted as text.`,
+      };
+    }
+
+    const value = typeof rawValue === "string" ? rawValue.trim() : rawValue;
+    if (value === "") {
+      if (field.required) {
+        return {
+          status: httpStatus.BAD_REQUEST,
+          message: `${field.label} is required.`,
+        };
+      }
+      continue;
+    }
+    if (field.type === "number" && Number.isNaN(Number(value))) {
+      return {
+        status: httpStatus.BAD_REQUEST,
+        message: `${field.label} must be a number.`,
+      };
+    }
+    customDetails[field.key] = field.type === "number" ? Number(value) : value;
+  }
+
+  const profileImageField = allowedFields.find((field) => {
+    const label = field.label.trim().replace(/[_-]+/g, " ");
+    const describesProfilePhoto =
+      /^(?:photo|picture|image|avatar|pic)$/i.test(label) ||
+      /(?:profile|user|personal|your)\b.*\b(?:photo|picture|image|avatar|pic)\b/i.test(label);
+    return field.type === "image" &&
+      typeof customDetails[field.key] === "string" &&
+      describesProfilePhoto &&
+      !/\b(?:party|logo|symbol)\b/i.test(label);
+  });
+  const profileImage = profileImageField
+    ? customDetails[profileImageField.key]
+    : `https://ui-avatars.com/api/?name=${encodeURIComponent(data.name)}&background=ffaa40&color=ffffff`;
+
   const mobile = Number(data.mobile);
   const existingUser = await User.findOne({ mobile });
   if (existingUser) {
@@ -30,14 +103,16 @@ const register = async (data) => {
     name: data.name.trim(),
     mobile,
     pin: data.pin,
-    occupation: data.occupation.trim(),
+    occupation: data.occupation?.trim() || null,
     village: data.village?.trim() || null,
     taluka: data.taluka?.trim() || null,
     district: data.district?.trim() || null,
+    userCategory,
+    customDetails,
     status: true,
     userType: "panchayat",
     downloadLimit: 9,
-    profileImage: `https://ui-avatars.com/api/?name=${encodeURIComponent(data.name)}&background=ffaa40&color=ffffff`,
+    profileImage,
   });
 
   return {
@@ -127,7 +202,7 @@ const checkIfUserExist = async (data) => {
     return { status: httpStatus.INTERNAL_SERVER_ERROR, message: error };
   }
 };
-const login = async (data) => {
+const login = async (data, imageBaseUrl) => {
   try {
     const pinVal = data.otp || data.pin || data.password;
     const rawMobile = data.mobile || data.username;
@@ -177,7 +252,7 @@ const login = async (data) => {
     }
 
     const token = jwt.sign({ _id: user._id }, process.env.JWT_SECRET);
-    const userData = await getUserData(user);
+    const userData = await getUserData(user, imageBaseUrl);
     return {
       status: httpStatus.OK,
       user: userData,
@@ -231,7 +306,7 @@ const socialLogin = async (data) => {
   }
 };
 
-const details = async (userId) => {
+const details = async (userId, imageBaseUrl) => {
   const user = await User.findOne({ _id: userId });
 
   // if (!user) {
@@ -243,7 +318,7 @@ const details = async (userId) => {
   if (!user) {
     return { status: httpStatus.NOT_FOUND, message: "user does not exist" };
   }
-  const userData = await getUserData(user);
+  const userData = await getUserData(user, imageBaseUrl);
 
   return {
     status: httpStatus.OK,

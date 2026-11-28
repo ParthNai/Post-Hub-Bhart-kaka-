@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../localization/locale_controller.dart';
 import 'app_config_service.dart';
+import 'firebase_notification_service.dart';
 import 'session_service.dart';
 
 /// Result returned by application startup initialization.
@@ -54,6 +55,11 @@ class AppInitService {
 
       final results = await Future.wait<dynamic>(futures);
       determinedSession = results[0] as SessionState;
+      if (determinedSession == SessionState.authenticated) {
+        unawaited(
+          FirebaseNotificationService.instance.syncDeviceTokenWithBackend(),
+        );
+      }
     } catch (e, stack) {
       debugPrint('App initialization error: $e\n$stack');
       initError = e.toString();

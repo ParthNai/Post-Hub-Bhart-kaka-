@@ -105,10 +105,15 @@ class HomeContentService {
 }
 
 class HomeExploreContent {
-  const HomeExploreContent({required this.templates, required this.festivals});
+  const HomeExploreContent({
+    required this.templates,
+    required this.festivals,
+    this.subcategories = const [],
+  });
 
   final List<HomeContentTemplate> templates;
   final List<HomeContentFestival> festivals;
+  final List<HomeSubcategorySection> subcategories;
 
   factory HomeExploreContent.fromApiResponse(Map<String, dynamic> response) {
     final data = response['data'];
@@ -119,7 +124,67 @@ class HomeExploreContent {
     return HomeExploreContent(
       templates: _parseTemplates(data['subCategories']),
       festivals: _parseFestivals(data['upComingFestivals']),
+      subcategories: _parseSubcategorySections(data['subCategories']),
     );
+  }
+
+  static const List<String> _weekdays = [
+    'monday',
+    'tuesday',
+    'wednesday',
+    'thursday',
+    'friday',
+    'saturday',
+    'sunday',
+  ];
+
+  static List<HomeSubcategorySection> _parseSubcategorySections(Object? value) {
+    if (value is! List) return const [];
+    final todayWeekday = _weekdays[DateTime.now().weekday - 1];
+    final sections = <HomeSubcategorySection>[];
+    for (final item in value) {
+      if (item is! Map<String, dynamic>) continue;
+      final itemWeekday = _string(item['weekday']).toLowerCase();
+      if (itemWeekday.isNotEmpty && itemWeekday != todayWeekday) {
+        continue;
+      }
+      final title = _string(item['subcategoryName']);
+      if (title.isEmpty) continue;
+      final rawPriority = item['priority'];
+      final priority = rawPriority is num
+          ? rawPriority.toInt()
+          : (int.tryParse(rawPriority?.toString() ?? '') ?? 999999);
+      final rawImages = item['images'];
+      final imageUrls = <String>[];
+      if (rawImages is List) {
+        for (final img in rawImages) {
+          String? path;
+          if (img is String && img.trim().isNotEmpty) {
+            path = img.trim();
+          } else if (img is Map<String, dynamic>) {
+            final p = _string(img['path']);
+            if (p.isNotEmpty) path = p;
+          }
+          if (path != null) {
+            final resolved = AppConfigService.instance.resolveMediaUrl(path);
+            if (resolved.isNotEmpty) {
+              imageUrls.add(resolved);
+            }
+          }
+        }
+      }
+      if (imageUrls.isNotEmpty) {
+        sections.add(
+          HomeSubcategorySection(
+            title: title,
+            priority: priority,
+            imageUrls: imageUrls,
+          ),
+        );
+      }
+    }
+    sections.sort((a, b) => a.priority.compareTo(b.priority));
+    return sections;
   }
 
   static List<HomeContentTemplate> _parseTemplates(Object? value) {
@@ -194,6 +259,18 @@ class HomeContentTemplate {
 
   final String title;
   final String imageUrl;
+}
+
+class HomeSubcategorySection {
+  const HomeSubcategorySection({
+    required this.title,
+    required this.priority,
+    required this.imageUrls,
+  });
+
+  final String title;
+  final int priority;
+  final List<String> imageUrls;
 }
 
 class HomeContentFestival {

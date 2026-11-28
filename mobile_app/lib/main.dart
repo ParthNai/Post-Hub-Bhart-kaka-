@@ -10,12 +10,12 @@ import 'package:panchayat_post/features/splash/presentation/screens/splash_scree
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Configure system chrome overlays for edge-to-edge immersive brand experience
+  // Configure system chrome overlays with a black status bar and light icons
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.dark,
-      statusBarBrightness: Brightness.light,
+      statusBarColor: Colors.black,
+      statusBarIconBrightness: Brightness.light,
+      statusBarBrightness: Brightness.dark,
       systemNavigationBarColor: Colors.transparent,
       systemNavigationBarIconBrightness: Brightness.dark,
     ),
@@ -73,6 +73,39 @@ class _PanchayatPostAppState extends State<PanchayatPostApp> {
         title: 'Panchayat Post',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
+        builder: (context, child) {
+          final mediaQuery = MediaQuery.of(context);
+          final topPadding = mediaQuery.padding.top;
+          final barHeight = topPadding * 0.80;
+          final remainingTop = (topPadding - barHeight).clamp(0.0, topPadding);
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: const SystemUiOverlayStyle(
+              statusBarColor: Colors.black,
+              statusBarIconBrightness: Brightness.light,
+              statusBarBrightness: Brightness.dark,
+            ),
+            child: Column(
+              children: [
+                if (barHeight > 0)
+                  Container(
+                    height: barHeight,
+                    width: double.infinity,
+                    color: Colors.black,
+                  ),
+                Expanded(
+                  child: MediaQuery(
+                    data: mediaQuery.copyWith(
+                      padding: mediaQuery.padding.copyWith(top: remainingTop),
+                      viewPadding:
+                          mediaQuery.viewPadding.copyWith(top: remainingTop),
+                    ),
+                    child: child ?? const SizedBox.shrink(),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
         initialRoute: AppRoutes.splash,
         onGenerateRoute: (settings) {
           if (settings.name == AppRoutes.splash) {

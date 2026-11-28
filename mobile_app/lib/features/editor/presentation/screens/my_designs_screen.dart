@@ -1903,12 +1903,6 @@ class _MyDesignsScreenState extends State<MyDesignsScreen> {
             onTap: () => Navigator.of(context).pushReplacementNamed(AppRoutes.home),
           ),
           _buildNavItem(
-            icon: Icons.calendar_month_rounded,
-            label: 'Festivals',
-            isSelected: false,
-            onTap: () => Navigator.of(context).pushReplacementNamed(AppRoutes.festivals),
-          ),
-          _buildNavItem(
             icon: Icons.layers_rounded,
             label: 'Templates',
             isSelected: false,

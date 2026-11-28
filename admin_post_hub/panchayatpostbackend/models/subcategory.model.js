@@ -16,6 +16,15 @@ const subcategorySchema = mongoose.Schema(
       type: String,
       required: false,
     },
+    weekday: {
+      type: String,
+      enum: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', null],
+      default: null,
+    },
+    targetUserCategory: {
+      type: String,
+      default: null,
+    },
     priority: {
       type: Number,
       required: false

@@ -13,10 +13,10 @@ import 'package:panchayat_post/features/editor/presentation/screens/final_poster
 import 'package:panchayat_post/features/editor/presentation/screens/export_poster_screen.dart';
 import 'package:panchayat_post/features/editor/presentation/screens/export_success_history_screen.dart';
 import 'package:panchayat_post/features/editor/presentation/screens/my_posters_library_screen.dart';
+import 'package:panchayat_post/features/editor/presentation/screens/plain_poster_screen.dart';
 import 'package:panchayat_post/features/editor/presentation/screens/quick_customize_screen.dart';
 import 'package:panchayat_post/features/festivals/presentation/screens/festival_detail_screen.dart';
 import 'package:panchayat_post/features/festivals/presentation/screens/festivals_screen.dart';
-import 'package:panchayat_post/features/home/presentation/screens/home_screen.dart';
 import 'package:panchayat_post/features/profile/presentation/screens/profile_screen.dart';
 import 'package:panchayat_post/features/profile/presentation/screens/settings_screen.dart';
 import 'package:panchayat_post/features/splash/presentation/screens/splash_screen.dart';
@@ -77,6 +77,9 @@ class AppRoutes {
   /// Screen 17: Quick Customize
   static const String quickCustomize = '/quick-customize';
 
+  /// Plain Page Poster Maker
+  static const String plainPoster = '/plain-poster';
+
   /// Screen 18: Main Poster Editor
   static const String mainPosterEditor = '/main-poster-editor';
 
@@ -103,7 +106,7 @@ class AppRoutes {
         recoveryStatus: (context) => const RecoveryStatusScreen(),
         profileSetup: (context) => const ProfileSetupScreen(),
         onboardingConfirmation: (context) => const OnboardingConfirmationScreen(),
-        home: (context) => const HomeScreen(),
+        home: (context) => const FestivalsScreen(),
         festivals: (context) => const FestivalsScreen(),
         festivalDetail: (context) => const FestivalDetailScreen(),
         posterEditor: (context) => const PosterEditorScreen(),
@@ -118,5 +121,6 @@ class AppRoutes {
         profile: (context) => const ProfileScreen(),
         settings: (context) => const SettingsScreen(),
         quickCustomize: (context) => const QuickCustomizeScreen(),
+        plainPoster: (context) => const PlainPosterScreen(),
       };
 }

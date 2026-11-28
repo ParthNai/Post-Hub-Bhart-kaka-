@@ -249,6 +249,9 @@ class _LoginScreenState extends State<LoginScreen> {
                             if (val == null || val.isEmpty) {
                               return strings.loginPasswordRequiredError;
                             }
+                            if (val.length > 100) {
+                              return 'PIN must be at most 100 characters';
+                            }
                             return null;
                           },
                         ),
@@ -418,15 +421,6 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                         const SizedBox(height: 16.0),
-
-                        // Village Silhouette Footer Illustration
-                        Image.asset(
-                          AppAssets.welcomeVillageFooter,
-                          fit: BoxFit.contain,
-                          width: double.infinity,
-                          height: 70.0,
-                        ),
-                        const SizedBox(height: 4.0),
 
                         // Legal Footer (Terms & Conditions | Privacy Policy)
                         Padding(

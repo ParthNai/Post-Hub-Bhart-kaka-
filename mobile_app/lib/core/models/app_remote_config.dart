@@ -184,8 +184,8 @@ class AppRemoteConfig {
         final iconMap = preloaderScreenJson['appIcon'] as Map<String, dynamic>;
         final iconUrl = iconMap['url']?.toString();
         if (iconUrl != null && iconUrl.isNotEmpty) {
-          appIcon ??= iconUrl;
-          logo ??= iconUrl;
+          appIcon = iconUrl;
+          logo = iconUrl;
         }
       }
     }

@@ -3,6 +3,7 @@ const { Post, Festival, FestivalPost, Image } = require("../../models");
 const { getFilesData, removeFile } = require("../../utils/functions");
 const { postValidation } = require("../../validations/admin");
 const moment = require("moment");
+const { sendNotifications } = require("../user/notification.service");
 
 const all = async () => {
   try {
@@ -73,9 +74,16 @@ const create = async (data, files) => {
         message: error.details[0].message,
       };
     }
-    await Post.create({
+    const createdPost = await Post.create({
       ...data,
       isFixedDate: data.isFixedDate != "" ? false : true,
+    });
+    await sendNotifications({
+      title: data.postName || "New Post Added",
+      body: data.postDescription || "Check out the latest poster template in Panchayat Post!",
+      imageUrl: images[0] ? `/${images[0]}` : "",
+      type: "post",
+      refId: createdPost._id || createdPost.id,
     });
     return { status: httpStatus.OK, message: "Post Added Successfully" };
   } catch (error) {
@@ -142,7 +150,10 @@ const festivalPost = async () => {
 
 const createFestivalPost = async (data) => {
   try {
-    await FestivalPost.create(data);
+    await FestivalPost.create({
+      ...data,
+      targetUserCategory: data.targetUserCategory || null,
+    });
     return {
       status: httpStatus.OK,
       message: "Festival Post Added Successfully",
@@ -155,7 +166,11 @@ const createFestivalPost = async (data) => {
 
 const updateFestivalPost = async (data) => {
   try {
-    await FestivalPost.findByIdAndUpdate(data._id || data.id, data);
+    const update = { ...data };
+    if (Object.prototype.hasOwnProperty.call(data, "targetUserCategory")) {
+      update.targetUserCategory = data.targetUserCategory || null;
+    }
+    await FestivalPost.findByIdAndUpdate(data._id || data.id, update);
     return {
       status: httpStatus.OK,
       message: "Festival Post Updated Successfully",

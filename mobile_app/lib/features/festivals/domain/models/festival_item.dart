@@ -80,6 +80,28 @@ class FestivalItem {
   final bool isEditable;
   final bool showAtBottom;
 
+  /// True when the festival/post is scheduled for today (date-only).
+  bool get isToday {
+    if (dateDisplay.isEmpty) return false;
+    final parsed = DateTime.tryParse(dateDisplay)?.toLocal();
+    if (parsed == null) return false;
+    final now = DateTime.now();
+    return DateTime(parsed.year, parsed.month, parsed.day) ==
+        DateTime(now.year, now.month, now.day);
+  }
+
+  /// True when the festival/post is scheduled for a future date (after today)
+  /// so it should be visible as upcoming/locked until its date arrives.
+  bool get isFutureLocked {
+    if (dateDisplay.isEmpty) return false;
+    final parsed = DateTime.tryParse(dateDisplay)?.toLocal();
+    if (parsed == null) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final itemDay = DateTime(parsed.year, parsed.month, parsed.day);
+    return itemDay.isAfter(today);
+  }
+
   /// Check if this festival matches the search query and filters.
   bool matches({
     String query = '',

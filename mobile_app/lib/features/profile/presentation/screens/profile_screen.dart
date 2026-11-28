@@ -130,7 +130,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     if (confirmed == true && mounted) {
       try {
-        await _authService.sessionService.clearSession();
+        await _authService.logout();
         if (mounted) {
           Navigator.of(context).pushNamedAndRemoveUntil(
             AppRoutes.welcome,
@@ -361,9 +361,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     children: [
                       const Icon(Icons.check_circle_rounded, color: _kGreen, size: 12.0),
                       const SizedBox(width: 4.0),
-                      Text(
-                        s.verifiedAccountBadge,
-                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _kGreen),
+                      Flexible(
+                        child: Text(
+                          s.verifiedAccountBadge,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _kGreen),
+                        ),
                       ),
                     ],
                   ),
@@ -650,7 +654,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child: Row(
             children: [
               _NavItem(key: const ValueKey('nav_home'), icon: Icons.home_outlined, activeIcon: Icons.home_rounded, label: s.navHome, isActive: false, onTap: () => _onNavTapped(0, s)),
-              _NavItem(key: const ValueKey('nav_festivals'), icon: Icons.calendar_month_outlined, activeIcon: Icons.calendar_month_rounded, label: s.navFestivals, isActive: false, onTap: () => _onNavTapped(1, s)),
               _NavItem(key: const ValueKey('nav_templates'), icon: Icons.layers_outlined, activeIcon: Icons.layers_rounded, label: s.navTemplates, isActive: false, onTap: () => _onNavTapped(2, s)),
               _NavItem(key: const ValueKey('nav_my_designs'), icon: Icons.photo_library_outlined, activeIcon: Icons.photo_library_rounded, label: s.navMyDesigns, isActive: false, onTap: () => _onNavTapped(3, s)),
               _NavItem(key: const ValueKey('nav_profile'), icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded, label: s.navProfile, isActive: true, onTap: () {}),

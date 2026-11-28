@@ -141,19 +141,42 @@ class _HomeScreenState extends State<HomeScreen> {
     final festivals = await _festivalService.fetchAdminFestivals();
 
     final mappedSliders = <Map<String, String>>[];
-    for (final s in slidersRaw) {
-      final base = s['_resolvedBase']?.toString();
-      final img = AppConfigService.instance.resolveMediaUrl(
-        s['sliderImage']?.toString() ?? s['image']?.toString(),
-        baseUrlOverride: base,
-      );
-      if (img.isNotEmpty) {
+    final remoteConfig = AppConfigService.instance.config;
+    final configHeroList = <String>[
+      ...remoteConfig.heroImageUrls,
+      if (remoteConfig.heroImageUrl != null &&
+          remoteConfig.heroImageUrl!.isNotEmpty &&
+          !remoteConfig.heroImageUrls.contains(remoteConfig.heroImageUrl))
+        remoteConfig.heroImageUrl!,
+    ];
+
+    for (final rawHero in configHeroList) {
+      final img = AppConfigService.instance.resolveMediaUrl(rawHero);
+      if (img.isNotEmpty && !mappedSliders.any((s) => s['imageUrl'] == img)) {
         mappedSliders.add({
-          'title': s['title']?.toString() ?? 'Navratri Celebration',
+          'title': _defaultFeaturedFestival['title'] ?? 'Panchayat Post',
           'imageUrl': img,
           'isAnnouncement': 'false',
           'isEditable': 'true',
         });
+      }
+    }
+
+    if (configHeroList.isEmpty) {
+      for (final s in slidersRaw) {
+        final base = s['_resolvedBase']?.toString();
+        final img = AppConfigService.instance.resolveMediaUrl(
+          s['sliderImage']?.toString() ?? s['image']?.toString(),
+          baseUrlOverride: base,
+        );
+        if (img.isNotEmpty && !mappedSliders.any((m) => m['imageUrl'] == img)) {
+          mappedSliders.add({
+            'title': s['title']?.toString() ?? '',
+            'imageUrl': img,
+            'isAnnouncement': 'false',
+            'isEditable': 'true',
+          });
+        }
       }
     }
 
@@ -189,7 +212,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _startHeroAutoScroll() {
     _heroTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
       if (_heroPageController.hasClients) {
-        final totalPages = _adminSliders.isEmpty ? 3 : _adminSliders.length;
+        final totalPages = _adminSliders.length;
         if (totalPages > 1) {
           final nextPage = (_heroCurrentPage + 1) % totalPages;
           _heroPageController.animateToPage(
@@ -512,7 +535,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
                     // 2. Featured Festival Hero Banner & Carousel Dots
                     _buildHeroFeaturedSection(),
-                    const SizedBox(height: 22.0),
 
                     // 3. Upcoming Festivals Section (Two-Column Grid)
                     _buildUpcomingFestivalsSection(),
@@ -635,71 +657,64 @@ class _HomeScreenState extends State<HomeScreen> {
   // --- 2. Featured Festival Component ---
 
   Widget _buildHeroFeaturedSection() {
+    if (_adminSliders.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
     return Column(
       children: [
         SizedBox(
           height: 195.0,
           child: PageView.builder(
             controller: _heroPageController,
-            itemCount: _adminSliders.isNotEmpty ? _adminSliders.length : 3,
+            itemCount: _adminSliders.length,
             onPageChanged: (index) {
               setState(() => _heroCurrentPage = index);
             },
             itemBuilder: (context, index) {
-              if (_adminSliders.isNotEmpty) {
-                final slider = _adminSliders[index];
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                  child: _buildFeaturedCard(
-                    title: slider['title']?.isNotEmpty == true
-                        ? slider['title']!
-                        : _defaultFeaturedFestival['title']!,
-                    subtitle: _defaultFeaturedFestival['subtitle']!,
-                    date: _defaultFeaturedFestival['date']!,
-                    badge: _defaultFeaturedFestival['badge']!,
-                    imageUrl: slider['imageUrl'],
-                    isAnnouncement: slider['isAnnouncement'] == 'true',
-                    isEditable: slider['isEditable'] != 'false',
-                    festivalId: slider['festivalId'],
-                  ),
-                );
-              }
-
+              final slider = _adminSliders[index];
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16.0),
                 child: _buildFeaturedCard(
-                  title: _defaultFeaturedFestival['title']!,
+                  title: slider['title']?.isNotEmpty == true
+                      ? slider['title']!
+                      : _defaultFeaturedFestival['title']!,
                   subtitle: _defaultFeaturedFestival['subtitle']!,
                   date: _defaultFeaturedFestival['date']!,
                   badge: _defaultFeaturedFestival['badge']!,
-                  imageAsset: _defaultFeaturedFestival['imageAsset']!,
+                  imageUrl: slider['imageUrl'],
+                  isAnnouncement: slider['isAnnouncement'] == 'true',
+                  isEditable: slider['isEditable'] != 'false',
+                  festivalId: slider['festivalId'],
                 ),
               );
             },
           ),
         ),
-        const SizedBox(height: 10.0),
-
-        // Carousel Indicator Dots (3 dots matching reference image)
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: List.generate(
-            _adminSliders.isNotEmpty ? _adminSliders.length : 3,
-            (index) {
-              final isActive = _heroCurrentPage == index;
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
-                margin: const EdgeInsets.symmetric(horizontal: 3.0),
-                height: 6.0,
-                width: isActive ? 20.0 : 6.0,
-                decoration: BoxDecoration(
-                  color: isActive ? const Color(0xFF0056D2) : const Color(0xFFC7D2FE),
-                  borderRadius: BorderRadius.circular(3.0),
-                ),
-              );
-            },
+        if (_adminSliders.length > 1) ...[
+          const SizedBox(height: 10.0),
+          // Carousel Indicator Dots
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(
+              _adminSliders.length,
+              (index) {
+                final isActive = _heroCurrentPage == index;
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 300),
+                  margin: const EdgeInsets.symmetric(horizontal: 3.0),
+                  height: 6.0,
+                  width: isActive ? 20.0 : 6.0,
+                  decoration: BoxDecoration(
+                    color: isActive ? const Color(0xFF0056D2) : const Color(0xFFC7D2FE),
+                    borderRadius: BorderRadius.circular(3.0),
+                  ),
+                );
+              },
+            ),
           ),
-        ),
+        ],
+        const SizedBox(height: 22.0),
       ],
     );
   }
@@ -715,6 +730,47 @@ class _HomeScreenState extends State<HomeScreen> {
     bool isEditable = true,
     String? festivalId,
   }) {
+    // When admin uploaded a hero banner / slider image, render it clean full-bleed
+    // without hardcoded demo text ("Navratri Celebration").
+    if (imageUrl != null && imageUrl.isNotEmpty) {
+      return GestureDetector(
+        onTap: () {
+          Navigator.of(context).pushNamed(
+            AppRoutes.festivalDetail,
+            arguments: {
+              'title': title,
+              'imageAsset': imageUrl,
+              'isAnnouncement': isAnnouncement,
+              'isEditable': isEditable,
+              if (festivalId != null && festivalId.isNotEmpty)
+                'festivalId': festivalId,
+            },
+          );
+        },
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22.0),
+            color: const Color(0xFFF1F5F9),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.08),
+                blurRadius: 14,
+                offset: const Offset(0, 5),
+              ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Image.network(
+            imageUrl,
+            width: double.infinity,
+            height: double.infinity,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          ),
+        ),
+      );
+    }
+
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22.0),

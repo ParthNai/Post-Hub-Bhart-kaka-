@@ -1,13 +1,18 @@
 const httpStatus = require("http-status");
-const { Image, FestivalPost, Festival } = require("../../models");
+const { Image, FestivalPost, Festival, User } = require("../../models");
 const moment = require('moment')
 
-const all = async () => {
+const all = async (userId) => {
   try {
+    const user = userId ? await User.findById(userId).select("userCategory").lean() : null;
+    const audienceFilter = user && user.userCategory
+      ? { $or: [{ targetUserCategory: null }, { targetUserCategory: user.userCategory }] }
+      : { targetUserCategory: null };
     const currentStart = moment().startOf("day");
     const currentEnd = moment().add(1, "month").startOf("day");
 
     const upComing = await FestivalPost.find({
+      ...audienceFilter,
       postStartDate: {
         $gte: currentStart.toDate(),
         $lte: currentEnd.toDate(),

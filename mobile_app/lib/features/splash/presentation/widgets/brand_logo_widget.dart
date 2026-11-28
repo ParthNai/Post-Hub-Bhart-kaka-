@@ -32,6 +32,7 @@ class BrandLogoWidget extends StatelessWidget {
           return Image.network(
             fullUrl,
             width: effectiveWidth,
+            height: height,
             fit: BoxFit.contain,
             filterQuality: FilterQuality.high,
             errorBuilder: (context, error, stackTrace) => _buildLocalFallback(effectiveWidth),

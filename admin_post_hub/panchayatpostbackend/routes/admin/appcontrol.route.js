@@ -1,6 +1,8 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
 const { AppControl, User } = require('../../models');
 const uploadPreloaderVideo = require('../../multer/uploadPreloaderVideo');
 const uploadAppLogo = require('../../multer/uploadAppLogo');
@@ -8,6 +10,16 @@ const uploadHeroImage = require('../../multer/uploadHeroImage');
 const verifyToken = require('../../middlewares/verifyToken');
 
 const router = express.Router();
+const PRELOADER_VIDEO_CHUNK_SIZE = 256 * 1024;
+const MAX_PRELOADER_VIDEO_SIZE = 50 * 1024 * 1024;
+const MAX_PRELOADER_VIDEO_CHUNKS = MAX_PRELOADER_VIDEO_SIZE / PRELOADER_VIDEO_CHUNK_SIZE;
+const VIDEO_UPLOAD_ID_PATTERN = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
+const VIDEO_CHUNK_ROOT = path.join(os.tmpdir(), 'panchayat-preloader-video-chunks');
+const USER_FORM_SYSTEM_FIELDS = [
+  { key: 'name', label: 'Full name', type: 'text', required: true },
+  { key: 'mobile', label: 'Mobile number', type: 'phone', required: true },
+  { key: 'pin', label: 'PIN', type: 'pin', required: true, minLength: 1, maxLength: 100, secret: true },
+];
 
 async function requireAdmin(req, res) {
   const user = await User.findById(req.userId).select('role');
@@ -16,6 +28,19 @@ async function requireAdmin(req, res) {
     return false;
   }
   return true;
+}
+
+async function requireAdminAccess(req, res, next) {
+  try {
+    if (await requireAdmin(req, res)) next();
+  } catch (error) {
+    return res.status(500).json({ status: false, message: error.message });
+  }
+}
+
+function getVideoChunkDirectory(userId, uploadId) {
+  const userKey = crypto.createHash('sha256').update(String(userId)).digest('hex');
+  return path.join(VIDEO_CHUNK_ROOT, userKey, uploadId);
 }
 
 function getHeroImages(homeScreen) {
@@ -48,6 +73,161 @@ function getHeroImageDiskPath(imageUrl) {
     return null;
   }
   return path.join(__dirname, '..', '..', relativePath);
+}
+
+function validateUserForm(input) {
+  const allowedTypes = new Set(['text', 'textarea', 'number', 'email', 'phone', 'link', 'image']);
+  const keyPattern = /^[a-z][a-z0-9_]{0,49}$/;
+  const reservedKeys = new Set(USER_FORM_SYSTEM_FIELDS.map((field) => field.key));
+  reservedKeys.add('user_category');
+  const allKeys = new Set();
+  const normalizeField = (field) => {
+    if (
+      !field ||
+      typeof field !== 'object' ||
+      typeof field.key !== 'string' ||
+      !keyPattern.test(field.key) ||
+      reservedKeys.has(field.key) ||
+      typeof field.label !== 'string' ||
+      !field.label.trim() ||
+      field.label.trim().length > 100 ||
+      !allowedTypes.has(field.type) ||
+      (field.required !== undefined && typeof field.required !== 'boolean') ||
+      allKeys.has(field.key)
+    ) {
+      return null;
+    }
+
+    allKeys.add(field.key);
+    return {
+      key: field.key,
+      label: field.label.trim(),
+      type: field.type,
+      required: field.required === true,
+    };
+  };
+
+  if (
+    !input ||
+    typeof input !== 'object' ||
+    typeof input.enabled !== 'boolean' ||
+    (input.categoryLabel !== undefined &&
+      (typeof input.categoryLabel !== 'string' || input.categoryLabel.trim().length > 100)) ||
+    !Array.isArray(input.fields) ||
+    !Array.isArray(input.categories) ||
+    input.fields.length > 50 ||
+    input.categories.length > 30
+  ) {
+    return { error: 'Form must include enabled, fields, and categories.' };
+  }
+
+  const fields = input.fields.map(normalizeField);
+  if (fields.includes(null)) return { error: 'A common field is invalid or duplicated.' };
+
+  const categoryKeys = new Set();
+  const categories = [];
+  let totalFields = fields.length;
+  for (const category of input.categories) {
+    if (
+      !category ||
+      typeof category.key !== 'string' ||
+      !keyPattern.test(category.key) ||
+      categoryKeys.has(category.key) ||
+      typeof category.label !== 'string' ||
+      !category.label.trim() ||
+      category.label.trim().length > 100 ||
+      !Array.isArray(category.fields) ||
+      category.fields.length > 50 ||
+      totalFields + category.fields.length > 100
+    ) {
+      return { error: 'A category option is invalid or duplicated.' };
+    }
+
+    categoryKeys.add(category.key);
+    totalFields += category.fields.length;
+    const categoryFields = category.fields.map(normalizeField);
+    if (categoryFields.includes(null)) {
+      return { error: `A detail field under ${category.label} is invalid or duplicated.` };
+    }
+    categories.push({
+      key: category.key,
+      label: category.label.trim(),
+      fields: categoryFields,
+    });
+  }
+
+  if (input.enabled && categories.length && !(input.categoryLabel || '').trim()) {
+    return { error: 'Enter the category question before saving its options.' };
+  }
+
+  return {
+    value: {
+      enabled: input.enabled,
+      categoryLabel: (input.categoryLabel || '').trim(),
+      fields,
+      categories,
+    },
+  };
+}
+
+function formatUserFormResponse(userForm) {
+  const categories = userForm.enabled && Array.isArray(userForm.categories)
+    ? userForm.categories
+    : [];
+  const categoryField = !userForm.enabled
+    ? null
+    : categories.length
+      ? {
+          key: 'userCategory',
+          label: userForm.categoryLabel || 'Select a category',
+          type: 'select',
+          required: true,
+          options: categories.map(({ key, label }) => ({ key, label })),
+        }
+      : null;
+  const frameFields = [
+    { key: 'name', label: 'Full name', variableName: 'userName', type: 'text', required: true },
+    { key: 'mobile', label: 'Mobile number', variableName: 'mobile', type: 'text', required: true },
+    { key: 'profileImage', label: 'User photo', variableName: 'userPhoto', type: 'image', required: false },
+  ];
+
+  if (categoryField) {
+    frameFields.push({
+      ...categoryField,
+      variableName: 'userCategory',
+      type: 'text',
+      inputType: 'select',
+    });
+  }
+  if (userForm.enabled) {
+    (Array.isArray(userForm.fields) ? userForm.fields : []).forEach((field) => {
+      frameFields.push({
+        ...field,
+        variableName: `customDetails.${field.key}`,
+        frameType: field.type === 'image' ? 'image' : 'text',
+        scope: 'All users',
+      });
+    });
+    categories.forEach((category) => {
+      (Array.isArray(category.fields) ? category.fields : []).forEach((field) => {
+        frameFields.push({
+          ...field,
+          variableName: `customDetails.${field.key}`,
+          frameType: field.type === 'image' ? 'image' : 'text',
+          categoryKey: category.key,
+          categoryLabel: category.label,
+        });
+      });
+    });
+  }
+
+  return {
+    ...userForm,
+    categoryLabel: userForm.categoryLabel || '',
+    systemFields: USER_FORM_SYSTEM_FIELDS,
+    categoryField,
+    frameFields,
+  };
 }
 
 function formatAppConfigResponse(config) {
@@ -476,6 +656,176 @@ router.delete('/hero-image', verifyToken, async (req, res) => {
   }
 });
 
+router.put(
+  '/upload-video/chunks/:uploadId/:index',
+  verifyToken,
+  requireAdminAccess,
+  express.raw({ type: 'application/octet-stream', limit: PRELOADER_VIDEO_CHUNK_SIZE }),
+  async (req, res) => {
+    const uploadId = req.params.uploadId;
+    const index = Number(req.params.index);
+    const totalChunks = Number(req.query.totalChunks);
+    const chunk = req.body;
+
+    if (
+      !VIDEO_UPLOAD_ID_PATTERN.test(uploadId) ||
+      !Number.isInteger(index) ||
+      !Number.isInteger(totalChunks) ||
+      totalChunks < 1 ||
+      totalChunks > MAX_PRELOADER_VIDEO_CHUNKS ||
+      index < 0 ||
+      index >= totalChunks ||
+      !Buffer.isBuffer(chunk) ||
+      chunk.length === 0 ||
+      chunk.length > PRELOADER_VIDEO_CHUNK_SIZE ||
+      (index < totalChunks - 1 && chunk.length !== PRELOADER_VIDEO_CHUNK_SIZE)
+    ) {
+      return res.status(400).json({ status: false, message: 'Invalid video upload chunk' });
+    }
+
+    const chunkDirectory = getVideoChunkDirectory(req.userId, uploadId);
+    const chunkPath = path.join(chunkDirectory, `${index}.part`);
+    try {
+      await fs.promises.mkdir(chunkDirectory, { recursive: true, mode: 0o700 });
+      await fs.promises.writeFile(chunkPath, chunk, { flag: 'wx', mode: 0o600 });
+      return res.status(200).json({ status: true });
+    } catch (error) {
+      if (error.code === 'EEXIST') {
+        try {
+          const existingChunk = await fs.promises.readFile(chunkPath);
+          if (existingChunk.equals(chunk)) {
+            return res.status(200).json({ status: true });
+          }
+        } catch (readError) {
+          return res.status(500).json({ status: false, message: readError.message });
+        }
+        return res.status(409).json({ status: false, message: 'Video upload chunk already received' });
+      }
+      return res.status(500).json({ status: false, message: error.message });
+    }
+  }
+);
+
+router.delete('/upload-video/chunks/:uploadId', verifyToken, requireAdminAccess, async (req, res) => {
+  const { uploadId } = req.params;
+  if (!VIDEO_UPLOAD_ID_PATTERN.test(uploadId)) {
+    return res.status(400).json({ status: false, message: 'Invalid video upload ID' });
+  }
+
+  try {
+    await fs.promises.rm(getVideoChunkDirectory(req.userId, uploadId), { recursive: true, force: true });
+    return res.status(200).json({ status: true });
+  } catch (error) {
+    return res.status(500).json({ status: false, message: error.message });
+  }
+});
+
+router.post('/upload-video/complete', verifyToken, requireAdminAccess, async (req, res) => {
+
+  const { uploadId, totalChunks, filename: originalFilename } = req.body || {};
+  const chunks = Number(totalChunks);
+  const extension = typeof originalFilename === 'string'
+    ? path.extname(originalFilename).toLowerCase()
+    : '';
+  const allowedExtensions = ['.mp4', '.webm', '.mov', '.mkv'];
+
+  if (
+    typeof uploadId !== 'string' ||
+    !VIDEO_UPLOAD_ID_PATTERN.test(uploadId) ||
+    !Number.isInteger(chunks) ||
+    chunks < 1 ||
+    chunks > MAX_PRELOADER_VIDEO_CHUNKS ||
+    !allowedExtensions.includes(extension)
+  ) {
+    return res.status(400).json({ status: false, message: 'Invalid video upload details' });
+  }
+
+  const chunkDirectory = getVideoChunkDirectory(req.userId, uploadId);
+  const chunkPaths = [];
+  let totalBytes = 0;
+  let videoPath;
+  try {
+    for (let index = 0; index < chunks; index += 1) {
+      const chunkPath = path.join(chunkDirectory, `${index}.part`);
+      let chunkStat;
+      try {
+        chunkStat = await fs.promises.stat(chunkPath);
+      } catch (error) {
+        if (error.code === 'ENOENT') {
+          return res.status(400).json({ status: false, message: `Video upload chunk ${index + 1} is missing` });
+        }
+        throw error;
+      }
+
+      const expectedSize = index < chunks - 1
+        ? PRELOADER_VIDEO_CHUNK_SIZE
+        : chunkStat.size;
+      if (
+        !chunkStat.isFile() ||
+        chunkStat.size === 0 ||
+        chunkStat.size > PRELOADER_VIDEO_CHUNK_SIZE ||
+        chunkStat.size !== expectedSize
+      ) {
+        return res.status(400).json({ status: false, message: `Video upload chunk ${index + 1} is invalid` });
+      }
+      totalBytes += chunkStat.size;
+      chunkPaths.push(chunkPath);
+    }
+
+    if (totalBytes > MAX_PRELOADER_VIDEO_SIZE) {
+      return res.status(413).json({ status: false, message: 'Video exceeds the 50 MB limit' });
+    }
+
+    const videoDirectory = path.join(__dirname, '..', '..', 'uploaded', 'video', 'preloader');
+    await fs.promises.mkdir(videoDirectory, { recursive: true });
+    const storedFilename = `preloader_${Date.now()}_${crypto.randomBytes(6).toString('hex')}${extension}`;
+    videoPath = path.join(videoDirectory, storedFilename);
+    const output = await fs.promises.open(videoPath, 'wx');
+
+    try {
+      for (const chunkPath of chunkPaths) {
+        await output.writeFile(await fs.promises.readFile(chunkPath));
+      }
+    } finally {
+      await output.close();
+    }
+
+    const videoUrl = `/uploaded/video/preloader/${storedFilename}`;
+    const config = await AppControl.findOneAndUpdate(
+      { key: 'main_config' },
+      {
+        $set: {
+          'preloaderScreen.mediaType': 'video',
+          'preloaderScreen.videoUrl': videoUrl,
+        },
+      },
+      { new: true, upsert: true }
+    );
+
+    fs.promises.rm(chunkDirectory, { recursive: true, force: true }).catch((error) => {
+      console.error('Failed to clean up completed preloader video chunks:', error);
+    });
+
+    return res.status(200).json({
+      status: true,
+      message: 'Preloader video uploaded successfully!',
+      videoUrl,
+      data: config,
+    });
+  } catch (error) {
+    if (videoPath) {
+      try {
+        await fs.promises.unlink(videoPath);
+      } catch (cleanupError) {
+        if (cleanupError.code !== 'ENOENT') {
+          console.error('Failed to remove incomplete preloader video:', cleanupError);
+        }
+      }
+    }
+    return res.status(500).json({ status: false, message: error.message });
+  }
+});
+
 // UPLOAD preloader video
 router.post('/upload-video', (req, res) => {
   uploadPreloaderVideo.single('video')(req, res, async (err) => {
@@ -509,6 +859,42 @@ router.post('/upload-video', (req, res) => {
       return res.status(500).json({ status: false, message: dbErr.message });
     }
   });
+});
+
+router.get('/user-form', async (req, res) => {
+  try {
+    let config = await AppControl.findOne({ key: 'main_config' }).select('userForm').lean();
+    if (!config) {
+      config = await AppControl.create({ key: 'main_config' });
+    }
+    return res.status(200).json({
+      status: true,
+      data: formatUserFormResponse(config.userForm || { enabled: false, categoryLabel: '', fields: [], categories: [] }),
+    });
+  } catch (error) {
+    return res.status(500).json({ status: false, message: error.message });
+  }
+});
+
+router.put('/user-form', verifyToken, requireAdminAccess, async (req, res) => {
+  const { value, error } = validateUserForm(req.body && (req.body.userForm || req.body));
+  if (error) return res.status(400).json({ status: false, message: error });
+
+  try {
+    const config = await AppControl.findOneAndUpdate(
+      { key: 'main_config' },
+      { $set: { userForm: value } },
+      { new: true, upsert: true }
+    ).select('userForm');
+    const userForm = config.userForm.toObject ? config.userForm.toObject() : config.userForm;
+    return res.status(200).json({
+      status: true,
+      message: 'User registration form saved.',
+      data: formatUserFormResponse(userForm),
+    });
+  } catch (error) {
+    return res.status(500).json({ status: false, message: error.message });
+  }
 });
 
 // GET active app control configuration
@@ -547,6 +933,7 @@ router.post('/', async (req, res) => {
     const updateData = req.body || {};
     delete updateData._id;
     delete updateData.key;
+    delete updateData.userForm;
 
     const config = await AppControl.findOneAndUpdate(
       { key: 'main_config' },
@@ -567,8 +954,14 @@ router.post('/', async (req, res) => {
 // RESET to defaults
 router.post('/reset', async (req, res) => {
   try {
+    const savedUserForm = await AppControl.findOne({ key: 'main_config' }).select('userForm').lean();
     await AppControl.deleteOne({ key: 'main_config' });
-    const config = await AppControl.create({ key: 'main_config' });
+    const config = await AppControl.create({
+      key: 'main_config',
+      userForm: savedUserForm && savedUserForm.userForm
+        ? savedUserForm.userForm
+        : { enabled: false, fields: [], categories: [] },
+    });
     return res.status(200).json({
       status: true,
       message: 'Configuration reset to defaults!',

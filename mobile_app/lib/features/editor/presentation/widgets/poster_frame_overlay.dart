@@ -207,15 +207,35 @@ class PosterFrameOverlay extends StatelessWidget {
       case 'cutout_leader':
         return _buildCutoutLeaderFrame();
       case 'gold_vip':
-        return _buildGoldVipFrame();
+        return Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.none,
+          children: [_buildGoldVipFrame()],
+        );
       case 'tricolor':
-        return _buildTricolorFrame();
+        return Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.none,
+          children: [_buildTricolorFrame()],
+        );
       case 'royal_blue':
-        return _buildRoyalBlueFrame();
+        return Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.none,
+          children: [_buildRoyalBlueFrame()],
+        );
       case 'kesariya_ribbon':
-        return _buildKesariyaRibbonFrame();
+        return Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.none,
+          children: [_buildKesariyaRibbonFrame()],
+        );
       case 'dark_glass':
-        return _buildDarkGlassFrame();
+        return Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.none,
+          children: [_buildDarkGlassFrame()],
+        );
       default:
         final firstAdminFrame = PosterFrames.list.firstWhere(
           (f) => f.imageUrl != null && f.imageUrl!.isNotEmpty,
@@ -224,7 +244,11 @@ class PosterFrameOverlay extends StatelessWidget {
         if (firstAdminFrame.imageUrl != null && firstAdminFrame.imageUrl!.isNotEmpty) {
           return _buildAdminImageFrame(firstAdminFrame.imageUrl);
         }
-        return _buildGoldVipFrame();
+        return Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.none,
+          children: [_buildGoldVipFrame()],
+        );
     }
   }
 
@@ -234,6 +258,9 @@ class PosterFrameOverlay extends StatelessWidget {
           : 'રાહુલ પટેલ';
 
   String get _designation {
+    if (user?.postTitle != null && user!.postTitle!.isNotEmpty) {
+      return user!.postTitle!;
+    }
     if (user?.villageCity != null && user!.villageCity!.isNotEmpty) {
       return 'સરપંચ - ${user!.villageCity}';
     }
@@ -254,8 +281,10 @@ class PosterFrameOverlay extends StatelessWidget {
     if (customPhotoUrl != null && customPhotoUrl!.isNotEmpty) {
       return customPhotoUrl;
     }
-    return user?.profilePhotoUrl;
+    return user?.leftSidePhotoUrl ?? user?.profilePhotoUrl;
   }
+
+  String? get _rightPhotoUrl => user?.rightSidePhotoUrl;
 
   Widget _buildResolvedImage(
     String? url, {
@@ -972,26 +1001,78 @@ class PosterFrameOverlay extends StatelessWidget {
             rTitle.contains('logo');
 
         if (isImage) {
-          if (vName == 'userphoto' || vName.contains('photo') || rTitle.contains('photo')) {
-            // 1. User Photo
+          final rawVar = map['variableName']?.toString().trim() ?? '';
+          final customKey = rawVar.toLowerCase().startsWith('customdetails.')
+              ? rawVar.substring('customDetails.'.length)
+              : null;
+          final customKeyUrl = customKey != null
+              ? user?.getDetailString([customKey])
+              : null;
+          final regionShape = (map['shape'] ??
+                  map['properties']?['shape'] ??
+                  '')
+              .toString()
+              .toLowerCase()
+              .trim();
+
+          if (customKeyUrl != null && customKeyUrl.isNotEmpty) {
             imageWidgets.add(
               Positioned(
                 left: rx,
                 top: ry,
                 width: rw,
                 height: rh,
-                child: _buildRegionPhoto(rw, rh),
+                child: _buildRegionPhoto(
+                  rw,
+                  rh,
+                  imageUrl: customKeyUrl,
+                  shape: regionShape,
+                ),
+              ),
+            );
+          } else if (vName.contains('right') || rTitle.contains('right')) {
+            imageWidgets.add(
+              Positioned(
+                left: rx,
+                top: ry,
+                width: rw,
+                height: rh,
+                child: _buildRegionPhoto(
+                  rw,
+                  rh,
+                  imageUrl: _rightPhotoUrl ?? _effectivePhotoUrl,
+                  shape: regionShape,
+                ),
+              ),
+            );
+          } else if (vName == 'userphoto' ||
+              vName.contains('left') ||
+              vName.contains('photo') ||
+              rTitle.contains('left') ||
+              rTitle.contains('photo')) {
+            // 1. User / Left Photo
+            imageWidgets.add(
+              Positioned(
+                left: rx,
+                top: ry,
+                width: rw,
+                height: rh,
+                child: _buildRegionPhoto(rw, rh, shape: regionShape),
               ),
             );
           } else if (vName.contains('logo') || vName.contains('panchayat') || rTitle.contains('logo')) {
-            // 2. Panchayat Logo / Emblem
+            // 2. Panchayat / Party Logo
             imageWidgets.add(
               Positioned(
                 left: rx,
                 top: ry,
                 width: rw,
                 height: rh,
-                child: _buildRegionLogo(rw, rh, map['image']?.toString()),
+                child: _buildRegionLogo(
+                  rw,
+                  rh,
+                  user?.partyLogoUrl ?? map['image']?.toString(),
+                ),
               ),
             );
           } else if (vName.contains('symbol') || vName.contains('party') || vName.contains('election') || rTitle.contains('symbol')) {
@@ -1002,7 +1083,11 @@ class PosterFrameOverlay extends StatelessWidget {
                 top: ry,
                 width: rw,
                 height: rh,
-                child: _buildRegionPartySymbol(rw, rh, map['image']?.toString()),
+                child: _buildRegionPartySymbol(
+                  rw,
+                  rh,
+                  user?.partyLogoUrl ?? map['image']?.toString(),
+                ),
               ),
             );
           } else {
@@ -1161,22 +1246,30 @@ class PosterFrameOverlay extends StatelessWidget {
                   ],
                 ),
               ),
-              Container(
-                padding: EdgeInsets.symmetric(horizontal: 7.0 * _scale, vertical: 3.0 * _scale),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.65),
-                  borderRadius: BorderRadius.circular(6.0),
-                  border: Border.all(color: const Color(0xFFFBBF24), width: 1.0),
+              if (_rightPhotoUrl != null && _rightPhotoUrl!.isNotEmpty) ...[
+                SizedBox(width: 8.0 * _scale),
+                _buildCircularPhoto(
+                  photoSize,
+                  const Color(0xFFFBBF24),
+                  imageUrl: _rightPhotoUrl,
                 ),
-                child: Text(
-                  _phone,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: (frameH * 0.16).clamp(8.5, 11.0),
-                    fontWeight: FontWeight.w700,
+              ] else
+                Container(
+                  padding: EdgeInsets.symmetric(horizontal: 7.0 * _scale, vertical: 3.0 * _scale),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(6.0),
+                    border: Border.all(color: const Color(0xFFFBBF24), width: 1.0),
+                  ),
+                  child: Text(
+                    _phone,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: (frameH * 0.16).clamp(8.5, 11.0),
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
@@ -1184,16 +1277,38 @@ class PosterFrameOverlay extends StatelessWidget {
     );
   }
 
-  Widget _buildRegionPhoto(double width, double height) {
+  Widget _buildRegionPhoto(
+    double width,
+    double height, {
+    String? imageUrl,
+    String shape = '',
+  }) {
+    final BorderRadius radius;
+    switch (shape) {
+      case 'circle':
+        radius = BorderRadius.circular((width < height ? width : height) / 2);
+        break;
+      case 'square':
+        radius = BorderRadius.zero;
+        break;
+      case 'rounded':
+      case 'rounded_square':
+        radius = BorderRadius.circular(10.0);
+        break;
+      default:
+        radius = BorderRadius.circular(width == height ? width / 2 : 8.0);
+        break;
+    }
+
     final photo = Container(
       width: width,
       height: height,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(width == height ? width / 2 : 8.0),
+        borderRadius: radius,
       ),
       clipBehavior: Clip.antiAlias,
       child: _buildResolvedImage(
-        _effectivePhotoUrl,
+        imageUrl ?? _effectivePhotoUrl,
         fit: BoxFit.cover,
         fallback: _fallbackAvatar(),
       ),
@@ -1288,7 +1403,8 @@ class PosterFrameOverlay extends StatelessWidget {
     return null;
   }
 
-  Widget _buildCircularPhoto(double size, Color ringColor) {
+  Widget _buildCircularPhoto(double size, Color ringColor, {String? imageUrl}) {
+    final resolvedUrl = imageUrl ?? _effectivePhotoUrl;
     final photo = Container(
       width: size,
       height: size,
@@ -1305,7 +1421,7 @@ class PosterFrameOverlay extends StatelessWidget {
       ),
       child: ClipOval(
         child: _buildResolvedImage(
-          _effectivePhotoUrl,
+          resolvedUrl,
           fit: BoxFit.cover,
           fallback: _fallbackAvatar(),
         ),

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -40,31 +39,24 @@ class AppConfigService {
   List<String> get candidateUrls {
     if (kIsWeb) {
       return const [
-        'http://127.0.0.1:3000',
-        'http://localhost:3000',
+        'http://panchayat.kparkit.com',
+        'http://187.127.190.2',
+        'http://panchayat.kparkit.com:3000',
+        'http://187.127.190.2:3000',
       ];
     }
     return const [
-      'http://192.168.0.121:3000',
-      'http://127.0.0.1:3000',
-      'http://192.168.1.8:3000',
-      'http://10.0.2.2:3000',
-      'http://192.168.0.121:4000',
-      'http://127.0.0.1:4000',
+      'http://panchayat.kparkit.com',
+      'http://187.127.190.2',
+      'http://panchayat.kparkit.com:3000',
+      'http://187.127.190.2:3000',
+      'http://187.127.190.2:4000',
     ];
   }
 
-  /// Determines the best default server host for the current runtime platform:
-  /// - Web / Desktop -> http://127.0.0.1:3000 (prevents IPv6 localhost resolution hangs)
-  /// - Android Device -> http://192.168.1.8:3000 (or 10.0.2.2 on emulator, 127.0.0.1 with adb reverse)
+  /// Determines the best default server host for the current runtime platform.
   String get defaultServerUrl {
-    if (kIsWeb) {
-      return 'http://127.0.0.1:3000';
-    }
-    if (Platform.isAndroid) {
-      return 'http://192.168.1.8:3000';
-    }
-    return 'http://127.0.0.1:3000';
+    return 'http://panchayat.kparkit.com';
   }
 
   /// Get current effective server URL
@@ -90,10 +82,18 @@ class AppConfigService {
     try {
       final prefs = await SharedPreferences.getInstance();
 
-      // Restore custom server URL if previously set
+      // Restore custom server URL if previously set (ignore stale local dev URLs)
       final savedUrl = prefs.getString(_customServerUrlKey);
       if (savedUrl != null && savedUrl.isNotEmpty) {
-        _cachedServerUrl = savedUrl;
+        final isStaleLocal = savedUrl.contains('127.0.0.1') ||
+            savedUrl.contains('localhost') ||
+            savedUrl.contains('10.0.2.2') ||
+            savedUrl.contains('192.168.');
+        if (isStaleLocal) {
+          await prefs.remove(_customServerUrlKey);
+        } else {
+          _cachedServerUrl = savedUrl;
+        }
       }
 
       // Restore cached config

@@ -4,8 +4,10 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:panchayat_post/core/services/app_config_service.dart';
+import 'package:panchayat_post/core/services/firebase_notification_service.dart';
 import 'package:panchayat_post/core/services/session_service.dart';
 import 'package:panchayat_post/features/auth/domain/models/recovery_request.dart';
+import 'package:panchayat_post/features/auth/domain/models/user_form_schema.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_profile.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -50,11 +52,11 @@ class AuthService {
     return sha256.convert(bytes).toString();
   }
 
-  /// Validates password / PIN policy:
-  /// Supports both 4-digit numeric PINs and legacy passwords >= 8 chars.
-  static bool validatePinFormat(String pin) => RegExp(r'^\d{4}$').hasMatch(pin.trim());
+  /// Validates PIN / password policy: 1 to 100 characters.
+  static bool validatePinFormat(String pin) =>
+      pin.isNotEmpty && pin.length <= 100;
 
-  static bool validatePasswordMinLength(String password) => password.length >= 4;
+  static bool validatePasswordMinLength(String password) => password.isNotEmpty;
 
   static bool validatePasswordCases(String password) =>
       RegExp(r'[a-z]').hasMatch(password) && RegExp(r'[A-Z]').hasMatch(password);
@@ -62,7 +64,7 @@ class AuthService {
   static bool validatePasswordNumber(String password) => RegExp(r'[0-9]').hasMatch(password);
 
   static bool isPasswordValid(String password) =>
-      validatePinFormat(password) || password.length >= 8;
+      password.isNotEmpty && password.length <= 100;
 
   /// Validates username format: alphanumeric + underscores, 3 to 30 characters.
   static bool isUsernameFormatValid(String username) {
@@ -170,71 +172,172 @@ class AuthService {
     return !users.containsKey(clean);
   }
 
-  /// Registers a new user account.
-  /// Enforces uniqueness, strong password hashing, and logs the user into a 30-day session.
+  /// Fetches the admin-managed registration form schema (`GET /api/app/config/user-form`).
+  /// Public endpoint (no auth token required). Throws [AuthException] on failure.
+  Future<UserFormSchema> fetchUserFormSchema() async {
+    final activeBase = AppConfigService.instance.serverBaseUrl
+        .replaceAll(RegExp(r'/+$'), '');
+    final uri = Uri.parse('$activeBase/api/app/config/user-form');
+    try {
+      final response = await http
+          .get(uri, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 10));
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        String? msg;
+        try {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map && decoded['message'] != null) {
+            msg = decoded['message'].toString();
+          }
+        } catch (_) {}
+        throw AuthException(
+          msg?.isNotEmpty == true
+              ? msg!
+              : 'Failed to load registration form (HTTP ${response.statusCode}).',
+        );
+      }
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) {
+        throw AuthException('Invalid registration form schema response.');
+      }
+      if (decoded['status'] == false) {
+        throw AuthException(
+          decoded['message']?.toString() ?? 'Could not load registration form.',
+        );
+      }
+      return UserFormSchema.fromJson(decoded);
+    } on AuthException {
+      rethrow;
+    } on TimeoutException {
+      throw AuthException('Registration form request timed out. Please retry.');
+    } catch (e) {
+      throw AuthException('Could not load registration form: $e');
+    }
+  }
+
+  /// Registers a new user account via `POST /api/register`.
   Future<UserProfile> registerUser({
     required String fullName,
     required String username,
     required String password,
+    String? userCategory,
+    Map<String, dynamic>? customDetails,
+    String? occupation,
     String acceptedLegalVersion = '1.0',
   }) async {
     final cleanName = fullName.trim();
-    final cleanUsername = username.trim().toLowerCase();
+    final cleanUsername = username.trim();
 
     if (cleanName.isEmpty) {
       throw AuthException('Full name is required.');
     }
 
-    if (!isUsernameFormatValid(cleanUsername)) {
-      throw AuthException('Username must be 3-30 characters (letters, numbers, underscore).');
+    if (cleanUsername.isEmpty) {
+      throw AuthException('Mobile number is required.');
     }
 
     if (!isPasswordValid(password)) {
-      throw AuthException('Password does not meet required criteria.');
+      throw AuthException('PIN must be between 1 and 100 characters.');
     }
 
-    final users = await _getAllUsers();
-    if (users.containsKey(cleanUsername)) {
-      throw AuthException('Username "$username" is already taken.');
+    final activeBase = AppConfigService.instance.serverBaseUrl
+        .replaceAll(RegExp(r'/+$'), '');
+    final payload = <String, dynamic>{
+      'name': cleanName,
+      'mobile': cleanUsername,
+      'pin': password,
+      if (userCategory != null && userCategory.isNotEmpty)
+        'userCategory': userCategory,
+      if (customDetails != null && customDetails.isNotEmpty)
+        'customDetails': customDetails,
+      if (occupation != null && occupation.isNotEmpty)
+        'occupation': occupation,
+    };
+
+    late final http.Response response;
+    try {
+      response = await http
+          .post(
+            Uri.parse('$activeBase/api/register'),
+            headers: const {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 12));
+    } on TimeoutException {
+      throw AuthException('Registration request timed out. Please try again.');
+    } catch (e) {
+      throw AuthException('Could not connect to server: $e');
+    }
+
+    Map<String, dynamic> decoded = const {};
+    try {
+      final raw = jsonDecode(response.body);
+      if (raw is Map<String, dynamic>) decoded = raw;
+    } catch (_) {}
+
+    final bodyStatus = decoded['status'];
+    final isFailure = response.statusCode >= 400 ||
+        bodyStatus == false ||
+        (bodyStatus is int && bodyStatus >= 400);
+    if (isFailure) {
+      final errMsg = decoded['message']?.toString().trim() ??
+          decoded['error']?.toString().trim() ??
+          'Registration failed (HTTP ${response.statusCode}).';
+      throw AuthException(errMsg);
     }
 
     final now = DateTime.now();
-    final userId = 'user_${now.millisecondsSinceEpoch}_${cleanUsername.hashCode.abs()}';
-    final passwordHash = hashPassword(password);
+    final remoteUser = decoded['user'] is Map<String, dynamic>
+        ? decoded['user'] as Map<String, dynamic>
+        : (decoded['data'] is Map<String, dynamic>
+            ? decoded['data'] as Map<String, dynamic>
+            : const <String, dynamic>{});
+    final userId = (remoteUser['_id'] ??
+            remoteUser['id'] ??
+            'user_${now.millisecondsSinceEpoch}_${cleanUsername.hashCode.abs()}')
+        .toString();
+    final token = (decoded['token'] ??
+            'session_${userId}_${now.millisecondsSinceEpoch}')
+        .toString();
 
     final newProfile = UserProfile(
       userId: userId,
       fullName: cleanName,
-      username: cleanUsername,
-      passwordHash: passwordHash,
+      username: cleanUsername.toLowerCase(),
+      passwordHash: hashPassword(password),
       createdAt: now,
       status: 'active',
       acceptedLegalVersion: acceptedLegalVersion,
       acceptedLegalTimestamp: now,
+      userCategory: userCategory,
+      customDetails: customDetails != null
+          ? Map<String, dynamic>.from(customDetails)
+          : null,
+      profilePhotoUrl: customDetails?['left_side_photo']?.toString() ??
+          customDetails?['profilePhoto']?.toString(),
     );
 
-    users[cleanUsername] = newProfile;
+    final users = await _getAllUsers();
+    users[cleanUsername.toLowerCase()] = newProfile;
     await _saveAllUsers(users);
 
-    // Try to sync with backend MongoDB
-    try {
-      final activeBase = AppConfigService.instance.serverBaseUrl.replaceAll(RegExp(r'/+$'), '');
-      await http.post(
-        Uri.parse('$activeBase/api/register'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'name': cleanName,
-          'mobile': cleanUsername,
-          'pin': password,
-          'occupation': 'સરપંચ શ્રી',
-        }),
-      ).timeout(const Duration(seconds: 3));
-    } catch (_) {}
-
-    // Save session
-    final token = 'session_${userId}_${now.millisecondsSinceEpoch}';
     final expiry = now.add(const Duration(days: 30));
-    await _sessionService.saveSession(token: token, userId: userId, expiry: expiry);
+    await _sessionService.saveSession(
+      token: token,
+      userId: userId,
+      expiry: expiry,
+    );
+    unawaited(
+      FirebaseNotificationService.instance.syncDeviceTokenWithBackend(
+        authToken: token,
+        force: true,
+      ),
+    );
 
     return newProfile;
   }
@@ -249,11 +352,10 @@ class AuthService {
     final activeBase = AppConfigService.instance.serverBaseUrl.replaceAll(RegExp(r'/+$'), '');
     final candidateBases = <String>{
       activeBase,
-      'http://127.0.0.1:4000',
-      'http://localhost:4000',
-      'http://127.0.0.1:3000',
-      'http://localhost:3000',
-      'http://10.0.2.2:4000',
+      'http://panchayat.kparkit.com',
+      'http://187.127.190.2',
+      'http://panchayat.kparkit.com:4000',
+      'http://187.127.190.2:4000',
     }.toList();
 
     // 1. Try backend MongoDB authentication
@@ -274,7 +376,7 @@ class AuthService {
                 'password': password,
               }),
             )
-            .timeout(const Duration(milliseconds: 2500));
+            .timeout(const Duration(seconds: 12));
 
         if (response.statusCode == 200) {
           final decoded = jsonDecode(response.body) as Map<String, dynamic>;
@@ -287,10 +389,41 @@ class AuthService {
             final village = userObj['village']?.toString() ?? '';
             final district = userObj['district']?.toString() ?? '';
             final occupation = userObj['occupation']?.toString() ?? '';
-            final photoUrl = userObj['profileImage']?.toString() ??
-                userObj['image']?.toString() ??
-                userObj['profilePhoto']?.toString() ??
-                userObj['photo']?.toString();
+            final frameData = userObj['frameData'] is Map
+                ? Map<String, dynamic>.from(userObj['frameData'] as Map)
+                : null;
+            final rawCustom = userObj['customDetails'] is Map
+                ? Map<String, dynamic>.from(userObj['customDetails'] as Map)
+                : (frameData?['customDetails'] is Map
+                    ? Map<String, dynamic>.from(
+                        frameData!['customDetails'] as Map,
+                      )
+                    : null);
+            final userCategory = userObj['userCategory']?.toString() ??
+                frameData?['userCategory']?.toString();
+
+            String? pickNonEmpty(List<dynamic> candidates) {
+              for (final c in candidates) {
+                final s = c?.toString().trim() ?? '';
+                if (s.isNotEmpty) return s;
+              }
+              return null;
+            }
+
+            final rawProfileImage = pickNonEmpty([
+              userObj['profileImage'],
+              userObj['image'],
+              userObj['profilePhoto'],
+              userObj['photo'],
+            ]);
+            final isPlaceholderAvatar = rawProfileImage != null &&
+                rawProfileImage.contains('ui-avatars.com');
+            final photoUrl = pickNonEmpty([
+              if (!isPlaceholderAvatar) rawProfileImage,
+              rawCustom?['left_side_photo'],
+              frameData?['userPhoto'],
+              rawProfileImage,
+            ]);
             final now = DateTime.now();
             final expiry = rememberMe ? now.add(const Duration(days: 30)) : now.add(const Duration(days: 1));
 
@@ -310,6 +443,8 @@ class AuthService {
               isProfileComplete: true,
               createdAt: now,
               acceptedLegalTimestamp: now,
+              userCategory: userCategory,
+              customDetails: rawCustom,
             );
 
             // Cache profile locally
@@ -317,8 +452,16 @@ class AuthService {
             users[cleanUsername.toLowerCase()] = profile;
             await _saveAllUsers(users);
 
-            // Lock in working server base URL
-            unawaited(AppConfigService.instance.setServerBaseUrl(base));
+            // Lock in working server base URL and sync FCM token for party notifications
+            await AppConfigService.instance.setServerBaseUrl(base);
+            if (token != null) {
+              unawaited(
+                FirebaseNotificationService.instance.syncDeviceTokenWithBackend(
+                  authToken: token,
+                  force: true,
+                ),
+              );
+            }
 
             return profile;
           }
@@ -567,6 +710,16 @@ class AuthService {
     await _saveAllUsers(users);
 
     return updated;
+  }
+
+  /// Logs out the current user, disassociating this device's FCM token from
+  /// the previous account before clearing local session state.
+  Future<void> logout() async {
+    final token = await _sessionService.getAuthToken();
+    await FirebaseNotificationService.instance.unregisterDeviceToken(
+      authToken: token,
+    );
+    await _sessionService.clearSession();
   }
 
   /// Completes the user onboarding process and marks it in persistent session.

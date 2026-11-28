@@ -80,8 +80,16 @@ class FestivalService {
       ];
 
       final rawDate = raw['festivalDate']?.toString() ?? '';
-      final dateDisplay = rawDate.isNotEmpty
-          ? rawDate.split('T').first
+      final parsedDate =
+          rawDate.isNotEmpty ? DateTime.tryParse(rawDate)?.toLocal() : null;
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final itemDay = parsedDate != null
+          ? DateTime(parsedDate.year, parsedDate.month, parsedDate.day)
+          : null;
+      final isFuture = itemDay != null && itemDay.isAfter(today);
+      final dateDisplay = itemDay != null
+          ? '${itemDay.year.toString().padLeft(4, '0')}-${itemDay.month.toString().padLeft(2, '0')}-${itemDay.day.toString().padLeft(2, '0')}'
           : (raw['dateDisplay']?.toString() ?? '');
 
       items.add(
@@ -96,7 +104,7 @@ class FestivalService {
           imageAsset: mainImg.isNotEmpty
               ? mainImg
               : (rawGallery.isNotEmpty ? rawGallery.first : ''),
-          isUpcoming: true,
+          isUpcoming: isFuture,
           isFeatured: items.isEmpty,
           heroBannerAsset: mainImg.isNotEmpty
               ? mainImg

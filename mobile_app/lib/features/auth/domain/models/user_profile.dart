@@ -15,6 +15,8 @@ class UserProfile {
     this.status = 'active',
     this.acceptedLegalVersion = '1.0',
     required this.acceptedLegalTimestamp,
+    this.userCategory,
+    this.customDetails,
   });
 
   final String userId;
@@ -31,6 +33,62 @@ class UserProfile {
   final String status;
   final String acceptedLegalVersion;
   final DateTime acceptedLegalTimestamp;
+  final String? userCategory;
+  final Map<String, dynamic>? customDetails;
+
+  /// Looks up a non-empty string value in [customDetails] using candidate keys.
+  String? getDetailString(List<String> candidateKeys) {
+    final details = customDetails;
+    if (details == null || details.isEmpty) return null;
+    for (final key in candidateKeys) {
+      final direct = details[key]?.toString().trim();
+      if (direct != null && direct.isNotEmpty) return direct;
+    }
+    final normalizedMap = <String, String>{};
+    for (final entry in details.entries) {
+      final val = entry.value?.toString().trim() ?? '';
+      if (val.isNotEmpty) {
+        normalizedMap[entry.key.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '')] =
+            val;
+      }
+    }
+    for (final key in candidateKeys) {
+      final norm = key.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+      final found = normalizedMap[norm];
+      if (found != null && found.isNotEmpty) return found;
+    }
+    return null;
+  }
+
+  String? get leftSidePhotoUrl =>
+      getDetailString(const [
+        'left_side_photo',
+        'leftSidePhoto',
+        'left_photo',
+        'leftPhoto',
+      ]) ??
+      profilePhotoUrl;
+
+  String? get rightSidePhotoUrl => getDetailString(const [
+        'right_side_photo',
+        'rightSidePhoto',
+        'right_photo',
+        'rightPhoto',
+        'party_logo',
+        'partyLogo',
+      ]);
+
+  String? get partyLogoUrl => getDetailString(const [
+        'party_logo',
+        'partyLogo',
+        'logo',
+      ]);
+
+  String? get postTitle => getDetailString(const [
+        'post',
+        'designation',
+        'role',
+      ]);
 
   /// Effective display name falling back to full name or username.
   String get effectiveDisplayName {
@@ -58,6 +116,8 @@ class UserProfile {
     String? status,
     String? acceptedLegalVersion,
     DateTime? acceptedLegalTimestamp,
+    String? userCategory,
+    Map<String, dynamic>? customDetails,
   }) {
     return UserProfile(
       userId: userId ?? this.userId,
@@ -74,6 +134,8 @@ class UserProfile {
       status: status ?? this.status,
       acceptedLegalVersion: acceptedLegalVersion ?? this.acceptedLegalVersion,
       acceptedLegalTimestamp: acceptedLegalTimestamp ?? this.acceptedLegalTimestamp,
+      userCategory: userCategory ?? this.userCategory,
+      customDetails: customDetails ?? this.customDetails,
     );
   }
 
@@ -93,10 +155,13 @@ class UserProfile {
       'status': status,
       'acceptedLegalVersion': acceptedLegalVersion,
       'acceptedLegalTimestamp': acceptedLegalTimestamp.toIso8601String(),
+      'userCategory': userCategory,
+      'customDetails': customDetails,
     };
   }
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
+    final rawDetails = json['customDetails'];
     return UserProfile(
       userId: json['userId'] as String,
       fullName: json['fullName'] as String,
@@ -112,6 +177,10 @@ class UserProfile {
       status: (json['status'] as String?) ?? 'active',
       acceptedLegalVersion: (json['acceptedLegalVersion'] as String?) ?? '1.0',
       acceptedLegalTimestamp: DateTime.parse(json['acceptedLegalTimestamp'] as String),
+      userCategory: json['userCategory'] as String?,
+      customDetails: rawDetails is Map
+          ? Map<String, dynamic>.from(rawDetails)
+          : null,
     );
   }
 }

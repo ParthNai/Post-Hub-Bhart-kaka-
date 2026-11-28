@@ -77,6 +77,12 @@ const appControlSchema = mongoose.Schema(
       photoPosition: { type: String, default: 'left' },
       maxLogoSizeMb: { type: Number, default: 5 },
     },
+    userForm: {
+      enabled: { type: Boolean, default: false },
+      categoryLabel: { type: String, default: '' },
+      fields: { type: [mongoose.Schema.Types.Mixed], default: [] },
+      categories: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    },
     globalSettings: {
       maintenanceMode: { type: Boolean, default: false },
       maintenanceMessage: { type: String, default: 'App is temporarily under maintenance for upgrades. Please check back in a few minutes!' },

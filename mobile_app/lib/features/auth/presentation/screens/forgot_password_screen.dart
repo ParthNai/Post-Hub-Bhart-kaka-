@@ -332,15 +332,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                       ),
                       const SizedBox(height: 18.0),
 
-                      // Village Silhouette Footer Illustration
-                      Image.asset(
-                        AppAssets.welcomeVillageFooter,
-                        fit: BoxFit.contain,
-                        width: double.infinity,
-                        height: 70.0,
-                      ),
-                      const SizedBox(height: 4.0),
-
                       // Legal Footer (Terms & Conditions | Privacy Policy)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6.0),

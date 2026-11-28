@@ -13,47 +13,8 @@
     document.body.classList.add('sidebar-collapsed');
   }
 
-  function isMobileNavigation() {
-    return window.matchMedia('(max-width: 760px)').matches;
-  }
-
-  function updateAdminPageClass() {
-    const path = window.location.pathname.replace(/\/+$/, '') || '/';
-    document.body.classList.toggle('admin-login-page', path === '/login' || path === '/auth/login');
-  }
-
-  function closeMobileNavigation() {
-    document.body.classList.remove('sidebar-mobile-open');
-    const toggleBtn = document.getElementById('nav-slide-toggle');
-    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
-    const backdrop = document.getElementById('nav-sidebar-backdrop');
-    if (backdrop) backdrop.setAttribute('aria-hidden', 'true');
-  }
-
-  function ensureMobileNavigationBackdrop() {
-    if (document.getElementById('nav-sidebar-backdrop')) return;
-
-    const backdrop = document.createElement('button');
-    backdrop.id = 'nav-sidebar-backdrop';
-    backdrop.className = 'nav-sidebar-backdrop';
-    backdrop.type = 'button';
-    backdrop.setAttribute('aria-label', 'Close navigation menu');
-    backdrop.setAttribute('aria-hidden', 'true');
-    backdrop.addEventListener('click', closeMobileNavigation);
-    document.body.appendChild(backdrop);
-  }
-
-  updateAdminPageClass();
-
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') closeMobileNavigation();
-  });
-
   // 1. Add Slidable Hamburger Toggle to Top Navbar
   function enhanceNavbar() {
-    ensureMobileNavigationBackdrop();
-    updateAdminPageClass();
-
     const toolbar = document.querySelector('.MuiToolbar-root');
     if (!toolbar) return;
 
@@ -61,10 +22,7 @@
       const toggleBtn = document.createElement('button');
       toggleBtn.id = 'nav-slide-toggle';
       toggleBtn.className = 'nav-slide-toggle-btn';
-      toggleBtn.type = 'button';
-      toggleBtn.title = 'Toggle navigation';
-      toggleBtn.setAttribute('aria-label', 'Toggle navigation');
-      toggleBtn.setAttribute('aria-expanded', 'false');
+      toggleBtn.title = 'Slide / Toggle Sidebar';
       toggleBtn.innerHTML = `
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <line x1="3" y1="12" x2="21" y2="12"></line>
@@ -75,17 +33,9 @@
 
       toggleBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (isMobileNavigation()) {
-          const isOpen = document.body.classList.toggle('sidebar-mobile-open');
-          toggleBtn.setAttribute('aria-expanded', String(isOpen));
-          const backdrop = document.getElementById('nav-sidebar-backdrop');
-          if (backdrop) backdrop.setAttribute('aria-hidden', String(!isOpen));
-        } else {
-          const isCollapsed = document.body.classList.toggle('sidebar-collapsed');
-          localStorage.setItem('sidebar_collapsed', isCollapsed ? 'true' : 'false');
-          toggleBtn.setAttribute('aria-expanded', String(!isCollapsed));
-          document.body.classList.remove('sidebar-hovered');
-        }
+        const isCollapsed = document.body.classList.toggle('sidebar-collapsed');
+        localStorage.setItem('sidebar_collapsed', isCollapsed ? 'true' : 'false');
+        document.body.classList.remove('sidebar-hovered');
         fixSidebarAndProfile();
       });
 
@@ -114,24 +64,9 @@
   // 2. Setup Cursor-Controlled Hover Auto-Expansion
   let isHoverBound = false;
   function setupSidebarHover() {
+    if (isHoverBound) return;
     const drawerPaper = document.querySelector('.MuiDrawer-paper');
     if (!drawerPaper) return;
-
-    if (!drawerPaper.dataset.mobileCloseBound) {
-      drawerPaper.dataset.mobileCloseBound = 'true';
-      drawerPaper.addEventListener('click', (event) => {
-        const target = event.target;
-        if (
-          isMobileNavigation() &&
-          target instanceof Element &&
-          target.closest('.MuiListItem-root, a')
-        ) {
-          closeMobileNavigation();
-        }
-      });
-    }
-
-    if (isHoverBound || isMobileNavigation()) return;
 
     drawerPaper.addEventListener('mouseenter', () => {
       if (document.body.classList.contains('sidebar-collapsed')) {
@@ -214,9 +149,63 @@
     }
   }
 
+  function addUserFormSidebarTab() {
+    const drawerPaper = document.querySelector('.MuiDrawer-paper');
+    if (!drawerPaper) return;
+
+    const listRoot = drawerPaper.querySelector('.MuiList-root, ul');
+    if (!listRoot) return;
+
+    let item = document.getElementById('nav-item-user-form');
+    if (!item) {
+      item = document.createElement('div');
+      item.id = 'nav-item-user-form';
+      item.className = 'MuiButtonBase-root MuiListItem-root MuiListItem-gutters MuiListItem-button';
+      item.setAttribute('tabindex', '0');
+      item.setAttribute('role', 'button');
+      item.setAttribute('title', 'User Registration Form');
+      item.innerHTML = `
+        <div class="MuiListItemIcon-root" style="min-width: 30px; display: flex; align-items: center; justify-content: center;">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 4h16v16H4z"></path><path d="M8 9h8M8 13h5M8 17h3"></path>
+          </svg>
+        </div>
+        <div class="MuiListItemText-root">
+          <span class="MuiTypography-root MuiListItemText-primary MuiTypography-body1">User Form</span>
+        </div>
+      `;
+      item.addEventListener('click', (event) => {
+        event.preventDefault();
+        navigateToUserForm();
+      });
+
+      const appTab = document.getElementById('nav-item-app-screens');
+      if (appTab && appTab.parentElement === listRoot) {
+        appTab.insertAdjacentElement('afterend', item);
+      } else {
+        listRoot.appendChild(item);
+      }
+    }
+
+    if (isUserFormRoute()) {
+      item.classList.add('Mui-selected');
+      item.style.backgroundColor = '#EFF6FF';
+      item.style.color = '#2563EB';
+    } else {
+      item.classList.remove('Mui-selected');
+      item.style.backgroundColor = '';
+      item.style.color = '';
+    }
+  }
+
   function navigateToAppScreens() {
     history.pushState(null, '', '/app-screens');
     injectAppScreensStudio();
+    window.dispatchEvent(new Event('popstate'));
+  }
+
+  function navigateToUserForm() {
+    history.pushState(null, '', '/user-details');
     window.dispatchEvent(new Event('popstate'));
   }
 
@@ -432,10 +421,16 @@
     );
   }
 
+  function isUserFormRoute() {
+    const path = decodeURIComponent(window.location.pathname || '').toLowerCase();
+    const hash = decodeURIComponent(window.location.hash || '').toLowerCase();
+    return path.includes('user-details') || hash.includes('user-details');
+  }
+
   function isInsideSidebar(el) {
     if (!el || el === document.body) return false;
     // Check if element is inside or is the sidebar drawer/list/nav item
-    if (el.closest && el.closest('.MuiDrawer-root, .MuiDrawer-paper, .MuiDrawer-docked, aside, nav, #nav-item-app-screens')) return true;
+    if (el.closest && el.closest('.MuiDrawer-root, .MuiDrawer-paper, .MuiDrawer-docked, aside, nav, #nav-item-app-screens, #nav-item-user-form')) return true;
     // If element contains the sidebar root, it is the sidebar outer wrapper
     if (el.querySelector && (el.querySelector('.MuiDrawer-root, .MuiDrawer-paper, .MuiList-root') || el.classList.contains('MuiDrawer-root') || el.classList.contains('MuiDrawer-paper'))) {
       return true;
@@ -2077,6 +2072,64 @@
     XMLHttpRequest.prototype.send = function(body) {
       try {
         const url = (this._url || '').toLowerCase();
+        if (url.includes('/subcategories') && (this._method || '').toUpperCase() === 'GET') {
+          try {
+            const requestUrl = new URL(this._url, window.location.href);
+            if (/\/subcategories\/?$/.test(requestUrl.pathname.toLowerCase())) {
+              window.__subcategoriesCategoryId = requestUrl.searchParams.get('id') || '';
+              this.addEventListener('load', () => {
+                try {
+                  const response = this.responseType === 'json'
+                    ? this.response
+                    : JSON.parse(this.responseText);
+                  const subcategories = Array.isArray(response.data) ? response.data : [];
+                  window.__subcategoriesList = subcategories;
+                  window.__subcategoriesListCategoryId = window.__subcategoriesCategoryId || '';
+                  window.__subcategoriesByName = Object.fromEntries(
+                    subcategories.map(subcategory => [
+                      subcategory.subcategoryName,
+                      {
+                        id: subcategory._id || subcategory.id,
+                        priority: subcategory.priority,
+                        weekday: subcategory.weekday || '',
+                        targetUserCategory: subcategory.targetUserCategory || '',
+                      },
+                    ]),
+                  );
+                } catch (error) {
+                  console.warn('[SubcategoryOptions] Unable to read subcategory list:', error);
+                }
+              }, { once: true });
+            }
+          } catch (error) {
+            console.warn('[SubcategoryOptions] Unable to read subcategory request URL:', error);
+          }
+        }
+
+        if ((url.includes('/subcategories/create') || url.includes('/subcategories/update')) && body) {
+          let data = null;
+          if (typeof body === 'string') {
+            try {
+              data = JSON.parse(body);
+            } catch (_) {}
+          }
+
+          if (data && typeof data === 'object') {
+            const weekdaySelect = document.getElementById('enh-subcategory-weekday');
+            data.weekday = weekdaySelect ? (weekdaySelect.value || null) : (data.weekday || null);
+            const audienceSelect = document.getElementById('enh-subcategory-audience');
+            const existing = window.__subcategoriesByName && window.__subcategoriesByName[data.subcategoryName];
+            if (audienceSelect && audienceSelect.dataset.optionsLoaded === 'true') {
+              data.targetUserCategory = audienceSelect.value || null;
+            } else if (data.targetUserCategory || (existing && existing.targetUserCategory)) {
+              data.targetUserCategory = data.targetUserCategory || existing.targetUserCategory;
+            } else {
+              delete data.targetUserCategory;
+            }
+            body = JSON.stringify(data);
+          }
+        }
+
         if ((url.includes('/categories/create') || url.includes('/categories/update')) && body) {
           let data = null;
           let isJson = false;
@@ -2120,10 +2173,6 @@
     const observer = new MutationObserver(() => {
       const dialog = document.querySelector('.MuiDialog-root, .MuiDialog-paper');
       if (!dialog) return;
-
-      if (dialog.querySelector('input[name="frameName"]')) {
-        dialog.classList.add('frame-template-editor-dialog');
-      }
 
       // 1. FESTIVAL DIALOG ENHANCEMENTS
       const festivalInput = dialog.querySelector('input[name="festivalName"], input[placeholder*="Festival"]');
@@ -2271,6 +2320,78 @@
           editableCheck.addEventListener('change', () => { window.__lastIsEditable = editableCheck.checked; });
           bottomCheck.addEventListener('change', () => { window.__lastShowAtBottom = bottomCheck.checked; });
           heroCheck.addEventListener('change', () => { window.__lastShowInHero = heroCheck.checked; });
+        }
+      }
+
+      // 3. SUBCATEGORY DIALOG ENHANCEMENTS (Weekday and audience)
+      const subcategoryInput = dialog.querySelector('input[name="subcategoryName"]');
+      if (subcategoryInput && !dialog.querySelector('#enh-subcategory-weekday-fields')) {
+        const weekdayContainer = document.createElement('div');
+        weekdayContainer.id = 'enh-subcategory-weekday-fields';
+        weekdayContainer.style.marginTop = '12px';
+        weekdayContainer.innerHTML = `
+          <label for="enh-subcategory-weekday" style="display: block; font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 4px;">
+            કયા દિવસે બતાવવું? (Show on weekday - optional):
+          </label>
+          <select id="enh-subcategory-weekday" style="width: 100%; box-sizing: border-box; padding: 8px 12px; border: 1.5px solid #CBD5E1; border-radius: 8px; font-size: 13px; background: white;">
+            <option value="">Every day</option>
+            <option value="monday">Monday</option>
+            <option value="tuesday">Tuesday</option>
+            <option value="wednesday">Wednesday</option>
+            <option value="thursday">Thursday</option>
+            <option value="friday">Friday</option>
+            <option value="saturday">Saturday</option>
+            <option value="sunday">Sunday</option>
+          </select>
+          <label for="enh-subcategory-audience" style="display:block;font-size:12px;font-weight:700;color:#475569;margin:12px 0 4px;">
+            Show this subcategory to:
+          </label>
+          <select id="enh-subcategory-audience" style="width:100%;box-sizing:border-box;padding:8px 12px;border:1.5px solid #CBD5E1;border-radius:8px;font-size:13px;background:white;">
+            <option value="">Any party (show to everyone)</option>
+          </select>
+          <div id="enh-subcategory-audience-status" style="font-size:11px;color:#64748B;margin-top:4px;">Choose a party to restrict visibility, or leave as Any party.</div>
+        `;
+
+        const form = dialog.querySelector('form') || dialog.querySelector('.MuiDialogContent-root');
+        if (form) {
+          form.appendChild(weekdayContainer);
+          const currentName = subcategoryInput.value;
+          const currentSettings = window.__subcategoriesByName && window.__subcategoriesByName[currentName];
+          if (currentSettings && currentSettings.weekday) {
+            weekdayContainer.querySelector('#enh-subcategory-weekday').value = currentSettings.weekday;
+          }
+
+          const audienceSelect = weekdayContainer.querySelector('#enh-subcategory-audience');
+          const audienceStatus = weekdayContainer.querySelector('#enh-subcategory-audience-status');
+          audienceSelect.disabled = true;
+          getUserFormDetailsConfig().then(formConfig => {
+            const categories = formConfig.enabled && Array.isArray(formConfig.categories)
+              ? formConfig.categories
+              : [];
+            categories.forEach(category => {
+              const option = document.createElement('option');
+              option.value = category.key;
+              option.textContent = category.label;
+              audienceSelect.appendChild(option);
+            });
+
+            const savedAudience = currentSettings && currentSettings.targetUserCategory;
+            if (savedAudience && !categories.some(category => category.key === savedAudience)) {
+              const option = document.createElement('option');
+              option.value = savedAudience;
+              option.textContent = `Saved audience (${savedAudience})`;
+              audienceSelect.appendChild(option);
+            }
+            audienceSelect.dataset.optionsLoaded = 'true';
+            audienceSelect.disabled = false;
+            audienceSelect.value = savedAudience || '';
+            audienceStatus.textContent = categories.length
+              ? 'Only users who selected this party will see the subcategory.'
+              : 'No party options are configured; Any party will show it to everyone.';
+          }).catch(error => {
+            audienceStatus.textContent = `Could not load party options: ${error.message}. Existing audience settings will be preserved.`;
+            audienceStatus.style.color = '#B91C1C';
+          });
         }
       }
     });
@@ -2623,6 +2744,320 @@
     `;
   }
 
+  let userFormState = { enabled: false, categoryLabel: '', fields: [], categories: [] };
+  let userFormLoading = false;
+  let userFormLoaded = false;
+  let userFormLoadError = '';
+
+  function userFormFieldOptions(selectedType) {
+    return [
+      ['text', 'Short text'],
+      ['textarea', 'Long text'],
+      ['number', 'Number'],
+      ['email', 'Email'],
+      ['phone', 'Phone'],
+      ['link', 'Link / URL'],
+      ['image', 'Image'],
+    ].map(([value, label]) => `<option value="${value}" ${selectedType === value ? 'selected' : ''}>${label}</option>`).join('');
+  }
+
+  function renderUserFormField(field, categoryKey) {
+    return `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid #E2E8F0;border-radius:8px;margin-top:8px;background:#fff;">
+        <div>
+          <strong style="color:#0F172A;">${escapeHtml(field.label)}</strong>
+          <span style="font-size:12px;color:#64748B;margin-left:8px;">${escapeHtml(field.type)}${field.required ? ' · required' : ' · optional'}</span>
+        </div>
+        <button type="button" data-form-action="remove-field" data-category-key="${escapeHtml(categoryKey || '')}" data-field-key="${escapeHtml(field.key)}" style="border:0;background:#FEE2E2;color:#B91C1C;padding:6px 10px;border-radius:6px;cursor:pointer;">Remove</button>
+      </div>
+    `;
+  }
+
+  function renderUserFormEditor() {
+    return `
+      <div style="max-width:1100px;margin:24px auto;padding:24px;background:#fff;border:1px solid #E2E8F0;border-radius:16px;box-shadow:0 10px 30px rgba(15,23,42,.06);">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:20px;">
+          <div>
+            <h1 style="margin:0;color:#0F172A;font-size:24px;">User Registration Form</h1>
+            <p style="margin:8px 0 0;color:#64748B;">Configure the details shown in the app. Add fields for everyone and conditional fields for each selected category, such as a BJP party logo.</p>
+          </div>
+          <button type="button" data-form-action="save" ${userFormLoaded ? '' : 'disabled'} style="border:0;background:#2563EB;color:#fff;padding:11px 18px;border-radius:8px;font-weight:700;cursor:pointer;opacity:${userFormLoaded ? '1' : '.55'};">Save Form</button>
+        </div>
+        ${userFormLoaded ? '' : userFormLoadError
+          ? `<div style="padding:12px;background:#FEF2F2;color:#991B1B;border-radius:8px;margin-bottom:16px;">${escapeHtml(userFormLoadError)} <button type="button" data-form-action="retry-load" style="margin-left:8px;">Retry</button></div>`
+          : '<div style="padding:12px;background:#F8FAFC;color:#475569;border-radius:8px;margin-bottom:16px;">Loading saved form settings...</div>'}
+        <div style="padding:14px;background:#EFF6FF;border-radius:10px;margin-bottom:18px;">
+          <label style="display:flex;align-items:center;gap:10px;font-weight:700;color:#1E3A8A;cursor:pointer;">
+            <input id="user-form-enabled" type="checkbox" ${userFormState.enabled ? 'checked' : ''} style="width:18px;height:18px;" />
+            Use the admin-managed registration form
+          </label>
+          <div style="font-size:12px;color:#475569;margin:6px 0 0 28px;">The app loads the required sign-in fields and this configuration from <code>/api/app/config/user-form</code>, then submits configured answers in <code>customDetails</code>.</div>
+        </div>
+
+        <section style="padding:16px;border:1px solid #BFDBFE;border-radius:10px;background:#F8FAFC;margin-bottom:18px;">
+          <strong style="color:#1E3A8A;">Required sign-in fields</strong>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+            <span style="padding:6px 10px;background:#fff;border:1px solid #CBD5E1;border-radius:20px;">Full name</span>
+            <span style="padding:6px 10px;background:#fff;border:1px solid #CBD5E1;border-radius:20px;">Mobile number</span>
+            <span style="padding:6px 10px;background:#fff;border:1px solid #CBD5E1;border-radius:20px;">PIN (user chooses, 1-100 characters)</span>
+          </div>
+          <div style="font-size:12px;color:#64748B;margin-top:8px;">The PIN is not fixed to four digits. Each user sets their own PIN during registration.</div>
+        </section>
+
+        <section style="padding:18px;border:1px solid #E2E8F0;border-radius:12px;margin-bottom:18px;">
+          <h2 style="margin:0 0 12px;font-size:17px;color:#0F172A;">Fields shown to every user</h2>
+          <div style="display:grid;grid-template-columns:minmax(160px,2fr) minmax(130px,1fr) auto auto;gap:8px;align-items:center;">
+            <input id="user-form-common-label" type="text" maxlength="100" placeholder="Field name (e.g. Facebook profile)" style="padding:10px;border:1px solid #CBD5E1;border-radius:7px;" />
+            <select id="user-form-common-type" style="padding:10px;border:1px solid #CBD5E1;border-radius:7px;">${userFormFieldOptions('text')}</select>
+            <label style="font-size:12px;color:#475569;white-space:nowrap;"><input id="user-form-common-required" type="checkbox" /> Required</label>
+            <button type="button" data-form-action="add-common" style="border:0;background:#E0E7FF;color:#3730A3;padding:10px 14px;border-radius:7px;font-weight:700;cursor:pointer;">Add field</button>
+          </div>
+          ${userFormState.fields.length ? userFormState.fields.map(field => renderUserFormField(field, '')).join('') : '<p style="color:#64748B;font-size:13px;margin:14px 0 0;">No shared fields yet.</p>'}
+        </section>
+
+        <section style="padding:18px;border:1px solid #E2E8F0;border-radius:12px;">
+          <h2 style="margin:0 0 6px;font-size:17px;color:#0F172A;">Category question and options</h2>
+          <p style="margin:0 0 14px;color:#64748B;font-size:13px;">Set one question (for example, Party), then add choices. Each choice has its own details: add a Party logo as an Image under BJP, and add different details under Congress. The app should show only the details for the user's selected choice.</p>
+          <label for="user-form-category-question" style="display:block;font-size:12px;font-weight:700;color:#475569;margin-bottom:5px;">Question shown in the app</label>
+          <input id="user-form-category-question" type="text" maxlength="100" value="${escapeHtml(userFormState.categoryLabel)}" placeholder="e.g. Party" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #CBD5E1;border-radius:7px;margin-bottom:12px;" />
+          <div style="display:grid;grid-template-columns:minmax(180px,1fr) auto;gap:8px;">
+            <input id="user-form-category-label" type="text" maxlength="100" placeholder="Option (e.g. BJP, Congress, AJP)" style="padding:10px;border:1px solid #CBD5E1;border-radius:7px;" />
+            <button type="button" data-form-action="add-category" style="border:0;background:#E0E7FF;color:#3730A3;padding:10px 14px;border-radius:7px;font-weight:700;cursor:pointer;">Add option</button>
+          </div>
+          ${userFormState.categories.length ? userFormState.categories.map(category => `
+            <div style="margin-top:14px;padding:16px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+                <h3 style="margin:0;color:#1E293B;font-size:15px;">${escapeHtml(category.label)}</h3>
+                <button type="button" data-form-action="remove-category" data-category-key="${escapeHtml(category.key)}" style="border:0;background:#FEE2E2;color:#B91C1C;padding:6px 10px;border-radius:6px;cursor:pointer;">Remove category</button>
+              </div>
+              <div style="display:grid;grid-template-columns:minmax(160px,2fr) minmax(130px,1fr) auto auto;gap:8px;align-items:center;margin-top:12px;">
+                <input id="user-form-field-label-${escapeHtml(category.key)}" type="text" maxlength="100" placeholder="Required detail (e.g. Party logo)" style="padding:9px;border:1px solid #CBD5E1;border-radius:7px;" />
+                <select id="user-form-field-type-${escapeHtml(category.key)}" style="padding:9px;border:1px solid #CBD5E1;border-radius:7px;">${userFormFieldOptions('text')}</select>
+                <label style="font-size:12px;color:#475569;white-space:nowrap;"><input id="user-form-field-required-${escapeHtml(category.key)}" type="checkbox" /> Required</label>
+                <button type="button" data-form-action="add-category-field" data-category-key="${escapeHtml(category.key)}" style="border:0;background:#E0E7FF;color:#3730A3;padding:9px 12px;border-radius:7px;font-weight:700;cursor:pointer;">Add detail</button>
+              </div>
+              <p style="margin:8px 0 0;color:#64748B;font-size:12px;">Choose Image for a photo or logo. These fields are requested only when the user selects ${escapeHtml(category.label)}.</p>
+              ${(category.fields || []).length ? category.fields.map(field => renderUserFormField(field, category.key)).join('') : '<p style="color:#64748B;font-size:13px;margin:12px 0 0;">No category-specific details yet.</p>'}
+            </div>
+          `).join('') : '<p style="color:#64748B;font-size:13px;margin:14px 0 0;">No category options yet.</p>'}
+        </section>
+      </div>
+    `;
+  }
+
+  function renderUserFormPage(root) {
+    root.innerHTML = renderUserFormEditor();
+  }
+
+  function makeUserFormKey(label, usedKeys) {
+    let base = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || `field_${Date.now().toString(36)}`;
+    if (!/^[a-z]/.test(base)) base = `field_${base}`;
+    base = base.slice(0, 50);
+    let key = base.slice(0, 50);
+    let suffix = 2;
+    while (usedKeys.has(key)) {
+      const ending = `_${suffix++}`;
+      key = `${base.slice(0, 50 - ending.length)}${ending}`;
+    }
+    return key;
+  }
+
+  function addUserFormField(labelInput, typeInput, requiredInput, fields) {
+    const label = labelInput && labelInput.value.trim();
+    if (!label) {
+      showToast('Enter a label for this detail first.');
+      return false;
+    }
+    const usedKeys = new Set([
+      'name',
+      'mobile',
+      'pin',
+      'user_category',
+      ...userFormState.fields.map(field => field.key),
+      ...userFormState.categories.flatMap(category => (category.fields || []).map(field => field.key)),
+    ]);
+    fields.push({
+      key: makeUserFormKey(label, usedKeys),
+      label,
+      type: typeInput.value,
+      required: requiredInput.checked,
+    });
+    return true;
+  }
+
+  async function loadUserFormConfig() {
+    if (userFormLoading || userFormLoaded) return;
+    userFormLoading = true;
+    userFormLoadError = '';
+    try {
+      const token = localStorage.getItem('token') || '';
+      const response = await fetch('/adminapi/appcontrol/user-form', {
+        headers: { Accept: 'application/json', Authorization: token },
+      });
+      const result = await response.json();
+      if (!response.ok || !result.status || !result.data) {
+        throw new Error(result.message || `Could not load user form (HTTP ${response.status}).`);
+      }
+      userFormState = {
+        enabled: result.data.enabled === true,
+        categoryLabel: result.data.categoryLabel || '',
+        fields: Array.isArray(result.data.fields) ? result.data.fields : [],
+        categories: Array.isArray(result.data.categories) ? result.data.categories : [],
+      };
+      userFormDetailsConfigRequest = Promise.resolve(result.data);
+      userFormLoaded = true;
+      const root = document.getElementById('user-form-studio-container');
+      if (root) renderUserFormPage(root);
+    } catch (error) {
+      userFormLoadError = error.message;
+      const root = document.getElementById('user-form-studio-container');
+      if (root) renderUserFormPage(root);
+      showToast(`❌ ${error.message}`);
+    } finally {
+      userFormLoading = false;
+    }
+  }
+
+  function bindUserFormEditor(root) {
+    root.addEventListener('change', event => {
+      if (event.target && event.target.id === 'user-form-enabled') {
+        userFormState.enabled = event.target.checked;
+      }
+      if (event.target && event.target.id === 'user-form-category-question') {
+        userFormState.categoryLabel = event.target.value;
+      }
+    });
+
+    root.addEventListener('click', async event => {
+      const button = event.target.closest('[data-form-action]');
+      if (!button) return;
+      const action = button.getAttribute('data-form-action');
+
+      if (action === 'retry-load') {
+        loadUserFormConfig();
+      } else if (action === 'add-common') {
+        if (addUserFormField(
+          root.querySelector('#user-form-common-label'),
+          root.querySelector('#user-form-common-type'),
+          root.querySelector('#user-form-common-required'),
+          userFormState.fields,
+        )) renderUserFormPage(root);
+      } else if (action === 'add-category') {
+        const labelInput = root.querySelector('#user-form-category-label');
+        const label = labelInput.value.trim();
+        if (!label) {
+          showToast('Enter a name for the category option first.');
+          return;
+        }
+        const usedKeys = new Set(userFormState.categories.map(category => category.key));
+        userFormState.categoryLabel = root.querySelector('#user-form-category-question').value.trim();
+        userFormState.categories.push({
+          key: makeUserFormKey(label, usedKeys),
+          label,
+          fields: [],
+        });
+        renderUserFormPage(root);
+      } else if (action === 'add-category-field') {
+        const categoryKey = button.getAttribute('data-category-key');
+        const category = userFormState.categories.find(item => item.key === categoryKey);
+        if (!category) return;
+        const added = addUserFormField(
+          root.querySelector(`#user-form-field-label-${categoryKey}`),
+          root.querySelector(`#user-form-field-type-${categoryKey}`),
+          root.querySelector(`#user-form-field-required-${categoryKey}`),
+          category.fields,
+        );
+        if (added) renderUserFormPage(root);
+      } else if (action === 'remove-field') {
+        const categoryKey = button.getAttribute('data-category-key');
+        const fieldKey = button.getAttribute('data-field-key');
+        if (categoryKey) {
+          const category = userFormState.categories.find(item => item.key === categoryKey);
+          if (category) category.fields = category.fields.filter(field => field.key !== fieldKey);
+        } else {
+          userFormState.fields = userFormState.fields.filter(field => field.key !== fieldKey);
+        }
+        renderUserFormPage(root);
+      } else if (action === 'remove-category') {
+        const categoryKey = button.getAttribute('data-category-key');
+        userFormState.categories = userFormState.categories.filter(category => category.key !== categoryKey);
+        renderUserFormPage(root);
+      } else if (action === 'save') {
+        if (!userFormLoaded) return;
+        button.disabled = true;
+        button.textContent = 'Saving...';
+        try {
+          const token = localStorage.getItem('token') || '';
+          const response = await fetch('/adminapi/appcontrol/user-form', {
+            method: 'PUT',
+            headers: {
+              Accept: 'application/json',
+              Authorization: token,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(userFormState),
+          });
+          const result = await response.json();
+          if (!response.ok || !result.status) {
+            throw new Error(result.message || `Save failed (HTTP ${response.status}).`);
+          }
+          userFormState = {
+            enabled: result.data.enabled === true,
+            categoryLabel: result.data.categoryLabel || '',
+            fields: Array.isArray(result.data.fields) ? result.data.fields : [],
+            categories: Array.isArray(result.data.categories) ? result.data.categories : [],
+          };
+          userFormDetailsConfigRequest = Promise.resolve(result.data);
+          renderUserFormPage(root);
+          showToast('✅ User registration form saved.');
+        } catch (error) {
+          showToast(`❌ ${error.message}`);
+          button.disabled = false;
+          button.textContent = 'Save Form';
+        }
+      }
+    });
+  }
+
+  function injectUserFormStudio() {
+    const isUserForm = isUserFormRoute();
+    let root = document.getElementById('user-form-studio-container');
+    const mainContainer = getMainContentContainer();
+    if (!mainContainer || mainContainer === document.body) return;
+
+    if (!isUserForm) {
+      if (root) root.remove();
+      return;
+    }
+
+    if (root && root.parentElement !== mainContainer) {
+      root.remove();
+      root = null;
+    }
+    mainContainer.style.flex = '1 1 0%';
+    mainContainer.style.minWidth = '0';
+    mainContainer.style.maxWidth = document.body.classList.contains('sidebar-collapsed')
+      ? 'calc(100vw - 68px)'
+      : 'calc(100vw - 260px)';
+    mainContainer.style.width = 'auto';
+    mainContainer.style.boxSizing = 'border-box';
+    mainContainer.style.display = 'block';
+
+    Array.from(mainContainer.children).forEach(child => {
+      if (child.id !== 'user-form-studio-container') child.style.display = 'none';
+    });
+
+    if (!root) {
+      root = document.createElement('div');
+      root.id = 'user-form-studio-container';
+      root.style.cssText = 'width:100%;max-width:100%;box-sizing:border-box;overflow-x:hidden;display:block;';
+      mainContainer.appendChild(root);
+      bindUserFormEditor(root);
+      renderUserFormPage(root);
+      loadUserFormConfig();
+    }
+  }
+
   function fixSidebarAndProfile() {
     setupSidebarHover();
 
@@ -2630,18 +3065,13 @@
     if (!drawerPaper) return;
 
     const isCollapsed = document.body.classList.contains('sidebar-collapsed');
-    const isMobile = isMobileNavigation();
-
-    if (!isMobile && document.body.classList.contains('sidebar-mobile-open')) {
-      closeMobileNavigation();
-    }
 
     const drawerRoot = document.querySelector('.MuiDrawer-docked') || drawerPaper.parentElement;
     if (drawerRoot && drawerRoot.parentElement) {
       const outerBox = drawerRoot.parentElement;
       if (outerBox && outerBox !== document.body) {
-        outerBox.style.width = isMobile ? '0px' : (isCollapsed ? '68px' : '260px');
-        outerBox.style.flex = isMobile ? '0 0 0px' : (isCollapsed ? '0 0 68px' : '0 0 260px');
+        outerBox.style.width = isCollapsed ? '68px' : '260px';
+        outerBox.style.flex = isCollapsed ? '0 0 68px' : '0 0 260px';
         outerBox.style.transition = 'width 0.25s cubic-bezier(0.4, 0, 0.2, 1)';
       }
     }
@@ -2657,15 +3087,14 @@
     // Keep main container responsive to sidebar slide state
     const mainContainer = getMainContentContainer();
     if (mainContainer && mainContainer !== document.body) {
-      mainContainer.style.maxWidth = isMobile
-        ? '100vw'
-        : (isCollapsed ? 'calc(100vw - 68px)' : 'calc(100vw - 260px)');
+      mainContainer.style.maxWidth = isCollapsed ? 'calc(100vw - 68px)' : 'calc(100vw - 260px)';
       mainContainer.style.overflowX = 'hidden';
       mainContainer.style.boxSizing = 'border-box';
     }
 
     removeSidebarHeaders();
     addConnectedAppSidebarTab();
+    addUserFormSidebarTab();
   }
 
   function injectDashboardEnhancements() {
@@ -2735,68 +3164,524 @@
       .replace(/"/g, '&quot;');
   }
 
-  function enhanceCategoriesPage() {
-    const isCatPage = window.location.pathname.includes('/categories') ||
-      window.location.hash.includes('/categories') ||
-      Boolean(document.querySelector('h1, h2, h3, h4, h5')?.textContent?.includes('Categories'));
+  let userFormDetailsConfigRequest = null;
+  const userFormDetailsRequests = new Map();
 
-    if (!isCatPage) return;
+  function getUserFormDetailsConfig() {
+    if (!userFormDetailsConfigRequest) {
+      userFormDetailsConfigRequest = fetch('/adminapi/appcontrol/user-form', {
+        headers: {
+          Accept: 'application/json',
+          Authorization: localStorage.getItem('token') || '',
+        },
+      }).then(async response => {
+        const result = await response.json();
+        if (!response.ok || !result.status || !result.data) {
+          throw new Error(result.message || `Could not load registration form settings (HTTP ${response.status}).`);
+        }
+        return result.data;
+      }).catch(error => {
+        userFormDetailsConfigRequest = null;
+        throw error;
+      });
+    }
+    return userFormDetailsConfigRequest;
+  }
 
-    // Check if table or main container exists
-    const mainContent = document.querySelector('.MuiContainer-root, main, #root > div');
-    if (!mainContent) return;
+  function getAdminUserFormDetails(mobile) {
+    if (!userFormDetailsRequests.has(mobile)) {
+      const request = fetch(`/adminapi/users/appusers?page=0&limit=1&query=${encodeURIComponent(mobile)}`, {
+        headers: {
+          Accept: 'application/json',
+          Authorization: localStorage.getItem('token') || '',
+        },
+      }).then(async response => {
+        const result = await response.json();
+        if (!response.ok || !result.status || !Array.isArray(result.data?.data)) {
+          throw new Error(result.message || `Could not load this user's registration answers (HTTP ${response.status}).`);
+        }
+        const user = result.data.data.find(item => String(item.mobile) === mobile);
+        if (!user) throw new Error('Could not find this user to load their registration answers.');
+        return user;
+      }).catch(error => {
+        userFormDetailsRequests.delete(mobile);
+        throw error;
+      });
+      userFormDetailsRequests.set(mobile, request);
+    }
+    return userFormDetailsRequests.get(mobile);
+  }
 
-    if (!document.getElementById('enh-categories-banner')) {
-      const banner = document.createElement('div');
-      banner.id = 'enh-categories-banner';
-      banner.style.cssText = 'background: linear-gradient(135deg, #1E3A8A, #2563EB); border-radius: 14px; padding: 18px 24px; color: white; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 4px 15px rgba(37, 99, 235, 0.2);';
-      banner.innerHTML = `
-        <div>
-          <div style="font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px;">
-            <span>📢</span> સરકારી પરિપત્ર અને જાહેરાત કેટેગરી (Announcement Category)
-          </div>
-          <div style="font-size: 12.5px; opacity: 0.9; margin-top: 4px;">
-            પરિપત્ર/જાહેરાત માટે યુઝર ફ્રેમ એડિટ વગર માત્ર જોઈ અને શેર કરી શકે (View-Only), હોમ પેજ પર નીચે (Bottom) અથવા હીરો બેનર (Hero Slider) પર દર્શાવી શકો છો.
+  function getSafeUserImageUrl(value) {
+    const imageValue = String(value || '').trim();
+    if (/^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(imageValue)) return imageValue;
+    try {
+      const url = new URL(imageValue, window.location.origin);
+      return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function appendRegistrationAnswerValue(container, value, type) {
+    const text = value === null || value === undefined || value === ''
+      ? 'Not provided'
+      : String(value);
+    const imageUrl = type === 'image' && text !== 'Not provided'
+      ? getSafeUserImageUrl(text)
+      : null;
+
+    if (imageUrl) {
+      const link = document.createElement('a');
+      link.href = imageUrl;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.style.cssText = 'display:inline-flex;align-items:flex-start;gap:8px;color:#2563EB;overflow-wrap:anywhere;';
+      const image = document.createElement('img');
+      image.src = imageUrl;
+      image.alt = 'User-submitted image';
+      image.referrerPolicy = 'no-referrer';
+      image.style.cssText = 'width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid #CBD5E1;background:#fff;';
+      const label = document.createElement('span');
+      label.textContent = text.startsWith('data:image/') ? 'View uploaded image' : text;
+      link.append(image, label);
+      container.appendChild(link);
+      return;
+    }
+
+    const answer = document.createElement('div');
+    answer.textContent = text;
+    answer.style.cssText = 'color:#0F172A;font-size:13px;font-weight:600;overflow-wrap:anywhere;white-space:pre-wrap;';
+    container.appendChild(answer);
+  }
+
+  function appendRegistrationAnswerCard(grid, label, value, field) {
+    const card = document.createElement('div');
+    card.style.cssText = 'padding:12px 14px;border-radius:12px;background:#F8FAFC;border:1px solid #E8EEF5;min-width:0;';
+
+    const title = document.createElement('div');
+    title.style.cssText = 'color:#64748B;font-size:11px;font-weight:600;margin-bottom:5px;';
+    title.textContent = label;
+    if (field && field.required) title.textContent += ' · Required';
+    card.appendChild(title);
+    appendRegistrationAnswerValue(card, value, field && field.type);
+    grid.appendChild(card);
+  }
+
+  function renderAdminUserRegistrationDetails(section, formConfig, user) {
+    const wrapper = document.createElement('div');
+    wrapper.dataset.userRegistrationAnswers = 'true';
+    wrapper.style.cssText = 'border-top:1px solid #E2E8F0;margin-top:14px;padding-top:14px;';
+
+    const heading = document.createElement('div');
+    heading.textContent = 'Registration form answers';
+    heading.style.cssText = 'color:#0F172A;font-size:14px;font-weight:800;margin-bottom:10px;';
+    wrapper.appendChild(heading);
+
+    const selectedCategory = (Array.isArray(formConfig.categories) ? formConfig.categories : [])
+      .find(category => category && category.key === user.userCategory);
+    const categoryLabel = formConfig.categoryLabel || 'Category';
+    const customDetails = user.customDetails && typeof user.customDetails === 'object' && !Array.isArray(user.customDetails)
+      ? user.customDetails
+      : {};
+    const configuredFields = [
+      ...(Array.isArray(formConfig.fields) ? formConfig.fields : []),
+      ...(selectedCategory && Array.isArray(selectedCategory.fields) ? selectedCategory.fields : []),
+    ];
+    const knownKeys = new Set(configuredFields.map(field => field.key));
+
+    const grid = document.createElement('div');
+    grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;';
+    if (user.userCategory) {
+      appendRegistrationAnswerCard(
+        grid,
+        categoryLabel,
+        selectedCategory ? selectedCategory.label : user.userCategory,
+      );
+    }
+    configuredFields.forEach(field => {
+      if (!field || typeof field.key !== 'string') return;
+      appendRegistrationAnswerCard(grid, field.label || field.key, customDetails[field.key], field);
+    });
+    Object.entries(customDetails).forEach(([key, value]) => {
+      if (knownKeys.has(key)) return;
+      appendRegistrationAnswerCard(grid, key.replace(/_/g, ' '), value);
+    });
+
+    if (!grid.children.length) {
+      const empty = document.createElement('div');
+      empty.textContent = 'No admin-configured registration answers were submitted.';
+      empty.style.cssText = 'color:#64748B;font-size:13px;';
+      wrapper.appendChild(empty);
+    } else {
+      wrapper.appendChild(grid);
+    }
+
+    const actions = Array.from(section.children).find(child => (child.textContent || '').includes('User actions'));
+    if (actions) section.insertBefore(wrapper, actions);
+    else section.appendChild(wrapper);
+  }
+
+  function renderUserFormDetailsError(section, error) {
+    const wrapper = document.createElement('div');
+    wrapper.dataset.userRegistrationAnswers = 'true';
+    wrapper.style.cssText = 'border-top:1px solid #E2E8F0;margin-top:14px;padding-top:14px;color:#991B1B;font-size:13px;';
+    const message = document.createElement('span');
+    message.textContent = `Could not load registration answers: ${error.message}`;
+    wrapper.appendChild(message);
+
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = 'Retry';
+    retry.style.cssText = 'margin-left:10px;padding:5px 10px;border:1px solid #FCA5A5;border-radius:6px;background:#fff;color:#991B1B;cursor:pointer;';
+    retry.addEventListener('click', () => {
+      wrapper.remove();
+      section.dataset.userRegistrationAnswersLoading = '';
+      enhanceAppUserRegistrationDetails();
+    });
+    wrapper.appendChild(retry);
+
+    const actions = Array.from(section.children).find(child => (child.textContent || '').includes('User actions'));
+    if (actions) section.insertBefore(wrapper, actions);
+    else section.appendChild(wrapper);
+  }
+
+  function setupSubcategoryNotificationAudience() {
+    if (window.__subcategoryNotificationAudienceInstalled) return;
+    window.__subcategoryNotificationAudienceInstalled = true;
+
+    const getReactActionContext = element => {
+      const fiberKey = Object.keys(element).find(key =>
+        key.startsWith('__reactFiber$') || key.startsWith('__reactInternalInstance$')
+      );
+      let fiber = fiberKey ? element[fiberKey] : null;
+      let actionTitle = '';
+      let subcategory = null;
+      while (fiber) {
+        const props = fiber.memoizedProps || fiber.pendingProps ||
+          (fiber._currentElement && fiber._currentElement.props);
+        if (props && typeof props.title === 'string') actionTitle = props.title;
+        const data = props && props.data;
+        if (!subcategory && data && typeof data === 'object' && (data._id || data.id) && data.subcategoryName) {
+          subcategory = data;
+        }
+        fiber = fiber.return || fiber._hostParent || null;
+      }
+      return { title: actionTitle, subcategory };
+    };
+
+    document.addEventListener('click', event => {
+      const clickedElement = event.target instanceof Element ? event.target : null;
+      const button = clickedElement && clickedElement.closest('button');
+      const row = button && button.closest('tr');
+      const subcategories = window.__subcategoriesList || [];
+      if (!button || !row) return;
+
+      const reactContext = getReactActionContext(button);
+      const actionTitle = reactContext.title || button.getAttribute('title') || button.getAttribute('aria-label');
+      const rowButtons = row.querySelectorAll('button');
+      const isLastSubcategoryAction = reactContext.subcategory &&
+        rowButtons[rowButtons.length - 1] === button;
+      if (actionTitle !== 'Send Notification' && !isLastSubcategoryAction) return;
+
+      const name = row.cells[1] && row.cells[1].textContent.trim();
+      const priority = row.cells[2] && row.cells[2].textContent.trim();
+      const requestCategoryId = window.__subcategoriesCategoryId || '';
+      const rowData = reactContext.subcategory;
+      const subcategory = rowData || (
+        window.__subcategoriesListCategoryId === requestCategoryId && subcategories.find(item =>
+          item.subcategoryName === name && String(item.priority) === priority
+        )
+      );
+
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+
+      if (!subcategory) {
+        if (!requestCategoryId) {
+          showToast('Could not identify the selected subcategory. Reload the page and try again.');
+          return;
+        }
+        const requestUrl = new URL('/adminapi/subcategories', window.location.origin);
+        requestUrl.searchParams.set('id', requestCategoryId);
+        requestUrl.searchParams.set('_', String(Date.now()));
+        fetch(requestUrl.toString(), {
+          cache: 'no-store',
+          headers: {
+            Accept: 'application/json',
+            Authorization: localStorage.getItem('token') || '',
+          },
+        }).then(async response => {
+          const result = await response.json();
+          if (!response.ok || result.status !== 200 || !Array.isArray(result.data)) {
+            throw new Error(result.message || `Could not load subcategories (HTTP ${response.status}).`);
+          }
+          const freshSubcategories = result.data;
+          const matchingName = freshSubcategories.filter(item =>
+            (item.subcategoryName || '').trim() === (name || '').trim()
+          );
+          const found = matchingName.find(item => String(item.priority).trim() === (priority || '').trim()) ||
+            (matchingName.length === 1 ? matchingName[0] : null);
+          if (!found) throw new Error('Could not match this row to a subcategory.');
+          window.__subcategoriesList = freshSubcategories;
+          window.__subcategoriesListCategoryId = requestCategoryId;
+          button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+        }).catch(error => {
+          showToast(`Could not open notification options: ${error.message}`);
+        });
+        return;
+      }
+
+      const previousDialog = document.getElementById('subcategory-notification-audience-dialog');
+      if (previousDialog) previousDialog.remove();
+
+      const dialog = document.createElement('div');
+      dialog.id = 'subcategory-notification-audience-dialog';
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:20px;';
+      dialog.innerHTML = `
+        <div style="width:min(440px,100%);background:#fff;border-radius:14px;padding:22px;box-shadow:0 20px 50px rgba(15,23,42,.28);font-family:Arial,sans-serif;">
+          <h2 style="margin:0 0 8px;font-size:19px;color:#0F172A;">Send notification</h2>
+          <div style="margin-bottom:16px;color:#475569;font-size:14px;">${escapeHtml(subcategory.subcategoryName)}</div>
+          <label for="subcategory-notification-audience" style="display:block;margin-bottom:6px;color:#334155;font-size:13px;font-weight:700;">Choose who should receive it and view this post</label>
+          <select id="subcategory-notification-audience" style="width:100%;padding:10px;border:1px solid #CBD5E1;border-radius:8px;font-size:14px;">
+            <option value="" selected disabled>Choose an audience</option>
+            <option value="__all_users__" data-all-users="true">All users</option>
+          </select>
+          <div id="subcategory-notification-status" role="status" style="min-height:18px;margin-top:8px;color:#64748B;font-size:12px;"></div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+            <button type="button" data-notification-cancel style="padding:9px 14px;border:1px solid #CBD5E1;border-radius:8px;background:#fff;color:#334155;cursor:pointer;">Cancel</button>
+            <button type="button" data-notification-send disabled style="padding:9px 14px;border:0;border-radius:8px;background:#2563EB;color:#fff;cursor:pointer;opacity:.55;">Send</button>
           </div>
         </div>
-        <button id="enh-add-announcement-btn" style="background: white; color: #1E3A8A; font-weight: 800; border: none; padding: 10px 18px; border-radius: 10px; cursor: pointer; display: flex; align-items: center; gap: 8px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); white-space: nowrap;">
-          <span>➕</span> નવી જાહેરાત / પરિપત્ર ઉમેરો
-        </button>
       `;
+      document.body.appendChild(dialog);
 
-      // Insert before table or first card
-      const targetCard = mainContent.querySelector('.MuiPaper-root, .MuiCard-root, table') || mainContent.firstChild;
-      if (targetCard && targetCard.parentNode) {
-        targetCard.parentNode.insertBefore(banner, targetCard);
-      } else {
-        mainContent.prepend(banner);
-      }
+      const audienceSelect = dialog.querySelector('#subcategory-notification-audience');
+      const status = dialog.querySelector('#subcategory-notification-status');
+      const sendButton = dialog.querySelector('[data-notification-send]');
+      const cancelButton = dialog.querySelector('[data-notification-cancel]');
+      const addPartyOption = (key, label) => {
+        if (!key || Array.from(audienceSelect.options).some(option => option.value === key)) return;
+        const option = document.createElement('option');
+        option.value = key;
+        option.textContent = label || key;
+        audienceSelect.appendChild(option);
+      };
 
-      const addBtn = document.getElementById('enh-add-announcement-btn');
-      if (addBtn) {
-        addBtn.addEventListener('click', () => {
-          window.__lastSelectedCatType = 'announcement';
-          window.__lastIsEditable = false;
-          window.__lastShowAtBottom = true;
-          window.__lastShowInHero = true;
+      getUserFormDetailsConfig().then(formConfig => {
+        const categories = formConfig.enabled && Array.isArray(formConfig.categories)
+          ? formConfig.categories
+          : [];
+        categories.forEach(category => addPartyOption(category.key, category.label));
+        if (subcategory.targetUserCategory && !categories.some(category => category.key === subcategory.targetUserCategory)) {
+          addPartyOption(subcategory.targetUserCategory, `Saved party (${subcategory.targetUserCategory})`);
+        }
+        status.textContent = categories.length
+          ? 'Party selection also limits who can view this post. All users makes it public.'
+          : 'No parties are configured; this post will be visible to all users.';
+      }).catch(error => {
+        if (subcategory.targetUserCategory) {
+          addPartyOption(subcategory.targetUserCategory, `Saved party (${subcategory.targetUserCategory})`);
+        }
+        status.textContent = `Could not load party options: ${error.message}`;
+        status.style.color = '#B91C1C';
+      });
 
-          // Find React Add button on page and trigger click
-          const reactAddBtn = Array.from(document.querySelectorAll('button')).find(b =>
-            b.textContent && (b.textContent.includes('Add') || b.textContent.includes('Create') || b.textContent.includes('New'))
-          );
-          if (reactAddBtn) {
-            reactAddBtn.click();
-            setTimeout(() => {
-              const nameInput = document.querySelector('input[name="categoryName"]');
-              if (nameInput && !nameInput.value) {
-                nameInput.value = 'સરકારી પરિપત્ર અને જાહેરાત';
-                nameInput.dispatchEvent(new Event('input', { bubbles: true }));
-              }
-            }, 300);
+      audienceSelect.addEventListener('change', () => {
+        sendButton.disabled = !audienceSelect.value;
+        sendButton.style.opacity = sendButton.disabled ? '.55' : '1';
+      });
+      const closeDialog = () => dialog.remove();
+      cancelButton.addEventListener('click', closeDialog);
+      dialog.addEventListener('click', event => {
+        if (event.target === dialog) closeDialog();
+      });
+
+      sendButton.addEventListener('click', async () => {
+        if (!audienceSelect.value) return;
+        sendButton.disabled = true;
+        cancelButton.disabled = true;
+        status.textContent = 'Sending notification...';
+        status.style.color = '#475569';
+        const selectedOption = audienceSelect.selectedOptions[0];
+        const targetUserCategory = selectedOption.dataset.allUsers === 'true'
+          ? null
+          : audienceSelect.value;
+        try {
+          const response = await fetch('/adminapi/subcategories/notify', {
+            method: 'POST',
+            headers: {
+              Authorization: localStorage.getItem('token') || '',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              id: subcategory._id || subcategory.id,
+              targetUserCategory,
+            }),
+          });
+          const result = await response.json();
+          if (!response.ok || result.status !== 200) {
+            throw new Error(result.message || `Notification failed (HTTP ${response.status}).`);
           }
-        });
+          closeDialog();
+          showToast(result.message || 'Notification sent successfully.');
+        } catch (error) {
+          status.textContent = error.message;
+          status.style.color = '#B91C1C';
+          sendButton.disabled = false;
+          cancelButton.disabled = false;
+        }
+      });
+    }, true);
+  }
+
+  function enhanceAppUserRegistrationDetails() {
+    const sections = Array.from(document.querySelectorAll('section')).filter(section =>
+      Array.from(section.querySelectorAll('div')).some(element =>
+        element.childElementCount === 0 && (element.textContent || '').trim() === 'Account details'
+      )
+    );
+
+    sections.forEach(async section => {
+      if (section.querySelector('[data-user-registration-answers]') || section.dataset.userRegistrationAnswersLoading === 'true') return;
+      const mobileLabel = Array.from(section.querySelectorAll('div')).find(element =>
+        element.childElementCount === 0 && (element.textContent || '').trim() === 'Mobile'
+      );
+      const mobileValue = mobileLabel && mobileLabel.parentElement && mobileLabel.parentElement.children[1]
+        ? mobileLabel.parentElement.children[1].textContent.trim()
+        : '';
+      const mobile = mobileValue.replace(/\D/g, '');
+      if (!mobile) return;
+
+      section.dataset.userRegistrationAnswersLoading = 'true';
+      try {
+        const [formConfig, user] = await Promise.all([
+          getUserFormDetailsConfig(),
+          getAdminUserFormDetails(mobile),
+        ]);
+        if (section.isConnected && !section.querySelector('[data-user-registration-answers]')) {
+          renderAdminUserRegistrationDetails(section, formConfig, user);
+        }
+      } catch (error) {
+        if (section.isConnected && !section.querySelector('[data-user-registration-answers]')) {
+          renderUserFormDetailsError(section, error);
+        }
+      } finally {
+        section.dataset.userRegistrationAnswersLoading = '';
       }
+    });
+  }
+
+  function isFrameFieldsPage() {
+    const path = (window.location.pathname || '').toLowerCase();
+    const hash = (window.location.hash || '').toLowerCase();
+    const hasFrameFieldsTitle = Array.from(document.querySelectorAll('h1, h2, h3, h4')).some(element =>
+      (element.textContent || '').trim().toLowerCase() === 'frame fields'
+    );
+    return path.includes('framefield') || hash.includes('framefield') || hasFrameFieldsTitle;
+  }
+
+  function renderRegistrationFieldsForFrames(panel, formConfig) {
+    panel.replaceChildren();
+
+    const title = document.createElement('h2');
+    title.textContent = 'User registration fields';
+    title.style.cssText = 'margin:0;color:#0F172A;font-size:17px;';
+    panel.appendChild(title);
+
+    const description = document.createElement('p');
+    description.textContent = 'Field definitions and data keys for using registration answers in frame personalization. PIN is intentionally excluded.';
+    description.style.cssText = 'margin:6px 0 14px;color:#64748B;font-size:13px;';
+    panel.appendChild(description);
+
+    const fields = Array.isArray(formConfig.frameFields) ? formConfig.frameFields : [];
+
+    if (!fields.length) {
+      const empty = document.createElement('div');
+      empty.textContent = formConfig.enabled
+        ? 'No custom registration fields are configured yet.'
+        : 'The admin-managed user form is currently disabled.';
+      empty.style.cssText = 'color:#64748B;font-size:13px;';
+      panel.appendChild(empty);
+      return;
     }
+
+    const grid = document.createElement('div');
+    grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;';
+    fields.forEach(field => {
+      const card = document.createElement('div');
+      card.style.cssText = 'padding:11px 13px;border:1px solid #E2E8F0;border-radius:9px;background:#F8FAFC;min-width:0;';
+
+      const label = document.createElement('div');
+      const group = field.categoryLabel || field.scope;
+      label.textContent = group ? `${group} · ${field.label}` : field.label;
+      label.style.cssText = 'color:#0F172A;font-size:13px;font-weight:700;overflow-wrap:anywhere;';
+      card.appendChild(label);
+
+      const variable = document.createElement('code');
+      variable.textContent = field.variableName;
+      variable.style.cssText = 'display:block;margin-top:5px;color:#1D4ED8;font-size:11px;overflow-wrap:anywhere;';
+      card.appendChild(variable);
+
+      const meta = document.createElement('div');
+      const optionSummary = Array.isArray(field.options) && field.options.length
+        ? ` · Options: ${field.options.map(option => typeof option === 'string' ? option : option.label).filter(Boolean).join(', ')}`
+        : '';
+      meta.textContent = `${field.frameType || field.type || 'text'} · ${field.required ? 'Required' : 'Optional'}${optionSummary}`;
+      meta.style.cssText = 'margin-top:5px;color:#64748B;font-size:11px;';
+      card.appendChild(meta);
+      grid.appendChild(card);
+    });
+    panel.appendChild(grid);
+  }
+
+  function enhanceRegistrationFieldsForFrames() {
+    const existingPanel = document.getElementById('registration-fields-for-frames');
+    if (!isFrameFieldsPage()) {
+      if (existingPanel) existingPanel.remove();
+      return;
+    }
+    if (existingPanel) return;
+
+    const mainContainer = getMainContentContainer();
+    if (!mainContainer || mainContainer === document.body) return;
+
+    const panel = document.createElement('section');
+    panel.id = 'registration-fields-for-frames';
+    panel.style.cssText = 'margin:16px 0;padding:18px;border:1px solid #BFDBFE;border-radius:12px;background:#fff;box-shadow:0 4px 14px rgba(15,23,42,.05);';
+    const loading = document.createElement('div');
+    loading.textContent = 'Loading user registration fields...';
+    loading.style.cssText = 'color:#64748B;font-size:13px;';
+    panel.appendChild(loading);
+
+    const table = mainContainer.querySelector('table');
+    const insertBefore = table && (table.closest('.MuiPaper-root') || table);
+    if (insertBefore && insertBefore.parentElement) insertBefore.parentElement.insertBefore(panel, insertBefore);
+    else mainContainer.prepend(panel);
+
+    getUserFormDetailsConfig().then(formConfig => {
+      if (panel.isConnected) renderRegistrationFieldsForFrames(panel, formConfig);
+    }).catch(error => {
+      if (!panel.isConnected) return;
+      panel.replaceChildren();
+      const message = document.createElement('div');
+      message.textContent = `Could not load registration fields: ${error.message}`;
+      message.style.cssText = 'color:#991B1B;font-size:13px;';
+      panel.appendChild(message);
+
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.textContent = 'Retry';
+      retry.style.cssText = 'margin-left:10px;padding:5px 10px;border:1px solid #FCA5A5;border-radius:6px;background:#fff;color:#991B1B;cursor:pointer;';
+      retry.addEventListener('click', () => {
+        panel.remove();
+        enhanceRegistrationFieldsForFrames();
+      });
+      panel.appendChild(retry);
+    });
   }
 
   function fixPinVisibility() {
@@ -2874,40 +3759,701 @@
     }
   }
 
+  function getFrameEditorStateHandle(image) {
+    let element = image;
+    while (element) {
+      const reactKey = Object.keys(element).find(key =>
+        key.startsWith('__reactFiber$') || key.startsWith('__reactInternalInstance$')
+      );
+      let fiber = reactKey ? element[reactKey] : null;
+      while (fiber) {
+        let hook = fiber.memoizedState;
+        while (hook) {
+          const value = hook.memoizedState;
+          if (value && typeof value === 'object' && Array.isArray(value.regions) &&
+            Object.prototype.hasOwnProperty.call(value, 'frameName')) {
+            return {
+              state: value,
+              dispatch: hook.queue && hook.queue.dispatch,
+            };
+          }
+          hook = hook.next;
+        }
+        fiber = fiber.return || fiber._debugOwner || null;
+      }
+      element = element.parentElement;
+    }
+    return null;
+  }
+
+  function getFrameEditorState(image) {
+    const handle = getFrameEditorStateHandle(image);
+    return handle ? handle.state : null;
+  }
+
+  function getFestivalPostEditorStateHandle(modal) {
+    const candidates = [modal, ...modal.querySelectorAll('input, select, button')];
+    for (const candidate of candidates) {
+      let element = candidate;
+      while (element) {
+        const reactKey = Object.keys(element).find(key =>
+          key.startsWith('__reactFiber$') || key.startsWith('__reactInternalInstance$')
+        );
+        let fiber = reactKey ? element[reactKey] : null;
+        while (fiber) {
+          let hook = fiber.memoizedState;
+          while (hook) {
+            const value = hook.memoizedState;
+            if (value && typeof value === 'object' &&
+              Object.prototype.hasOwnProperty.call(value, 'festivalId') &&
+              Object.prototype.hasOwnProperty.call(value, 'postName') &&
+              Object.prototype.hasOwnProperty.call(value, 'status')) {
+              return {
+                state: value,
+                dispatch: hook.queue && hook.queue.dispatch,
+                initialTargetUserCategory: fiber.memoizedProps?.data?.targetUserCategory || null,
+              };
+            }
+            hook = hook.next;
+          }
+          fiber = fiber.return || fiber._debugOwner || null;
+        }
+        element = element.parentElement;
+      }
+    }
+    return null;
+  }
+
+  function enhanceFestivalPostAudience() {
+    const modal = Array.from(document.querySelectorAll('.MuiDialog-paper')).find(element =>
+      /festival post/i.test(element.textContent || '') &&
+      element.querySelector('.MuiDialogActions-root')
+    );
+    if (!modal) return;
+
+    const stateHandle = getFestivalPostEditorStateHandle(modal);
+    if (!stateHandle) return;
+    const content = modal.querySelector('.MuiDialogContent-root');
+    if (!content) return;
+
+    let wrapper = content.querySelector('[data-festival-post-audience]');
+    if (!wrapper) {
+      wrapper = document.createElement('div');
+      wrapper.dataset.festivalPostAudience = 'true';
+      wrapper.style.cssText = 'margin-top:16px;padding:12px;border:1px solid #E2E8F0;border-radius:8px;background:#F8FAFC;';
+      const label = document.createElement('label');
+      label.textContent = 'Who can see this day’s post?';
+      label.style.cssText = 'display:block;margin-bottom:6px;color:#334155;font-size:13px;font-weight:700;';
+      const select = document.createElement('select');
+      select.dataset.festivalPostAudienceSelect = 'true';
+      select.style.cssText = 'width:100%;padding:10px;border:1px solid #CBD5E1;border-radius:6px;background:#fff;color:#0F172A;';
+      select.addEventListener('change', () => {
+        const latestState = getFestivalPostEditorStateHandle(modal);
+        if (!latestState || typeof latestState.dispatch !== 'function') {
+          console.error('Could not save the selected party for this day’s post.');
+          return;
+        }
+        latestState.dispatch({
+          ...latestState.state,
+          targetUserCategory: select.value || null,
+        });
+      });
+      const help = document.createElement('div');
+      help.textContent = 'Choose a party to limit this post and its notification to members of that party. Leave it on All users for a public post.';
+      help.style.cssText = 'margin-top:6px;color:#64748B;font-size:12px;';
+      wrapper.append(label, select, help);
+      content.appendChild(wrapper);
+    }
+
+    if (wrapper.dataset.loadFailed === 'true') return;
+    const select = wrapper.querySelector('[data-festival-post-audience-select]');
+    getUserFormDetailsConfig().then(formConfig => {
+      if (!wrapper.isConnected) return;
+      const categories = Array.isArray(formConfig.categories) ? formConfig.categories : [];
+      const currentValue = Object.prototype.hasOwnProperty.call(stateHandle.state, 'targetUserCategory')
+        ? stateHandle.state.targetUserCategory || ''
+        : stateHandle.initialTargetUserCategory || '';
+      const signature = JSON.stringify(categories.map(category => ({
+        key: category.key,
+        label: category.label,
+      })));
+      if (select.dataset.optionsSignature !== signature) {
+        select.replaceChildren();
+        const allOption = document.createElement('option');
+        allOption.value = '';
+        allOption.textContent = 'All users';
+        select.appendChild(allOption);
+        categories.forEach(category => {
+          const option = document.createElement('option');
+          option.value = category.key;
+          option.textContent = category.label || category.key;
+          select.appendChild(option);
+        });
+        select.dataset.optionsSignature = signature;
+      }
+      if (document.activeElement !== select) {
+        select.value = categories.some(category => category.key === currentValue) ? currentValue : '';
+      }
+      if (!categories.length) {
+        select.disabled = true;
+        select.title = 'Add parties in User Form settings to target this post.';
+      } else {
+        select.disabled = false;
+        select.title = '';
+      }
+    }).catch(error => {
+      const help = wrapper.querySelector('div');
+      if (help) {
+        help.textContent = `Could not load party choices: ${error.message}`;
+        help.style.color = '#991B1B';
+      }
+      wrapper.dataset.loadFailed = 'true';
+    });
+  }
+
+  const firstFramePreviewUserRequests = new Map();
+
+  function getFrameRegionVariableName(region) {
+    return String(
+      region.variableName ||
+      region.variable ||
+      region.data?.variableName ||
+      region.data?.variable ||
+      region.title ||
+      ''
+    ).trim();
+  }
+
+  function getProfilePhotoCustomKeys(userFormConfig) {
+    const categories = Array.isArray(userFormConfig.categories) ? userFormConfig.categories : [];
+    const fields = [
+      ...(Array.isArray(userFormConfig.fields) ? userFormConfig.fields : []),
+      ...categories.flatMap(category => Array.isArray(category.fields) ? category.fields : []),
+    ];
+    const imageFields = fields.filter(field => field.type === 'image' &&
+      !/\b(?:party|logo|symbol)\b/i.test(String(field.label || field.title || '')));
+    const profilePhotoFields = imageFields.filter(field => {
+      const label = String(field.label || field.title || '').trim().replace(/[_-]+/g, ' ');
+      const describesProfilePhoto =
+        /^(?:photo|picture|image|avatar|pic)$/i.test(label) ||
+        /(?:profile|user|personal|your)\b.*\b(?:photo|picture|image|avatar|pic)\b/i.test(label);
+      return describesProfilePhoto;
+    });
+    const selectedFields = profilePhotoFields.length ? profilePhotoFields : imageFields;
+    return selectedFields.map(field => field.key).filter(Boolean);
+  }
+
+  function getFramePreviewUserFieldSelection(regions) {
+    const coreFields = new Set();
+    const customKeys = new Set();
+    (regions || []).forEach(region => {
+      const variableName = getFrameRegionVariableName(region);
+      const customMatch = variableName.match(/^customDetails\.(.+)$/i);
+      if (customMatch) {
+        customKeys.add(customMatch[1]);
+        return;
+      }
+
+      const field = variableName.replace(/^user\./i, '').toLowerCase();
+      if (/^(userphoto|profileimage|profilephoto|photo|picture|avatar)$/.test(field)) {
+        coreFields.add('profileImage');
+      } else if (/^(username|name)$/.test(field)) coreFields.add('name');
+      else if (/^(mobile|phone|contact)$/.test(field)) coreFields.add('mobile');
+      else if (/^(usercategory|category)$/.test(field)) coreFields.add('userCategory');
+      else if (/^(designation|occupation)$/.test(field)) coreFields.add('occupation');
+      else if (field === 'village') coreFields.add('village');
+      else if (field === 'email') coreFields.add('email');
+      else if (field) customKeys.add(variableName.replace(/^user\./i, ''));
+    });
+
+    return {
+      coreFields: Array.from(coreFields).sort(),
+      customKeys: Array.from(customKeys).sort(),
+      signature: JSON.stringify({
+        coreFields: Array.from(coreFields).sort(),
+        customKeys: Array.from(customKeys).sort(),
+      }),
+    };
+  }
+
+  function getFirstFramePreviewUser(fieldSelection) {
+    const { signature, coreFields, customKeys } = fieldSelection;
+    if (!firstFramePreviewUserRequests.has(signature)) {
+      const request = fetch('/adminapi/users/appusers?page=0&limit=1', {
+        headers: {
+          Accept: 'application/json',
+          Authorization: localStorage.getItem('token') || '',
+        },
+      }).then(async response => {
+        const result = await response.json();
+        const users = result && result.data && result.data.data;
+        if (!response.ok || result.status !== 200 || !Array.isArray(users)) {
+          throw new Error(result.message || `Could not load a user for the frame preview (HTTP ${response.status}).`);
+        }
+        if (!users.length) throw new Error('There are no registered app users to preview.');
+
+        const source = users[0];
+        const profilePhotoCustomKeys = coreFields.includes('profileImage')
+          ? getProfilePhotoCustomKeys(await getUserFormDetailsConfig())
+          : [];
+        const sourceDetails = source.customDetails && typeof source.customDetails === 'object' &&
+          !Array.isArray(source.customDetails)
+          ? source.customDetails
+          : {};
+        const customDetails = {};
+        new Set([...customKeys, ...profilePhotoCustomKeys]).forEach(key => {
+          if (Object.prototype.hasOwnProperty.call(sourceDetails, key)) {
+            customDetails[key] = sourceDetails[key];
+          }
+        });
+
+        return {
+          id: source._id || source.id || '',
+          name: coreFields.includes('name') ? source.name || '' : '',
+          mobile: coreFields.includes('mobile') ? source.mobile || '' : '',
+          profileImage: coreFields.includes('profileImage') ? source.profileImage || '' : '',
+          userCategory: coreFields.includes('userCategory') ? source.userCategory || '' : '',
+          occupation: coreFields.includes('occupation') ? source.occupation || '' : '',
+          village: coreFields.includes('village') ? source.village || '' : '',
+          email: coreFields.includes('email') ? source.email || '' : '',
+          profilePhotoCustomKeys,
+          customDetails,
+        };
+      }).catch(error => {
+        firstFramePreviewUserRequests.delete(signature);
+        throw error;
+      });
+      firstFramePreviewUserRequests.set(signature, request);
+    }
+    return firstFramePreviewUserRequests.get(signature);
+  }
+
+  function getFirstUserFieldValue(user, region) {
+    const variableName = getFrameRegionVariableName(region);
+    const normalizedName = variableName.toLowerCase();
+    if (/^(userphoto|profileimage|profilephoto|photo|picture|avatar)$/.test(normalizedName)) {
+      const profileImage = user.profileImage;
+      const customProfilePhoto = user.profilePhotoCustomKeys
+        .map(key => user.customDetails[key])
+        .find(value => typeof value === 'string' && value.trim());
+      if (profileImage && !/^https?:\/\/ui-avatars\.com\/api\//i.test(profileImage)) {
+        return profileImage;
+      }
+      return customProfilePhoto || undefined;
+    }
+    if (/^(username|name)$/.test(normalizedName)) return user.name;
+    if (/^(mobile|phone|contact)$/.test(normalizedName)) return user.mobile;
+    if (/^(usercategory|category)$/.test(normalizedName)) return user.userCategory;
+    if (/^(designation|occupation)$/.test(normalizedName)) {
+      return user.occupation || user.customDetails.designation;
+    }
+    if (normalizedName === 'village') return user.village || user.customDetails.village;
+    if (normalizedName === 'email') return user.email || user.customDetails.email;
+
+    const customMatch = variableName.match(/^customDetails\.(.+)$/i);
+    if (customMatch) return user.customDetails[customMatch[1]];
+
+    const userKey = variableName.replace(/^user\./i, '');
+    if (userKey && Object.prototype.hasOwnProperty.call(user, userKey)) return user[userKey];
+    if (userKey && Object.prototype.hasOwnProperty.call(user.customDetails, userKey)) {
+      return user.customDetails[userKey];
+    }
+    return undefined;
+  }
+
+  function renderFrameDemoPreview(panel, image, frameState, user) {
+    const regions = frameState && Array.isArray(frameState.regions) ? frameState.regions : [];
+    const naturalWidth = image.naturalWidth || image.clientWidth || 1;
+    const naturalHeight = image.naturalHeight || image.clientHeight || 1;
+    const dimensionValues = regions.flatMap(region =>
+      [region.x, region.y, region.width, region.height].map(Number).filter(Number.isFinite)
+    );
+    const normalized = dimensionValues.length > 0 && dimensionValues.every(value => Math.abs(value) <= 1);
+    const percentageCoordinates = !normalized &&
+      dimensionValues.length > 0 &&
+      dimensionValues.every(value => Math.abs(value) <= 100);
+    const editorWidth = image.clientWidth || naturalWidth;
+    const editorHeight = image.clientHeight || naturalHeight;
+    const toPercent = (value, axis) => {
+      const numeric = Number(value) || 0;
+      if (normalized) return numeric * 100;
+      if (percentageCoordinates) return numeric;
+      return numeric / (axis === 'x' ? editorWidth : editorHeight) * 100;
+    };
+
+    panel.replaceChildren();
+    const title = document.createElement('div');
+    title.textContent = 'Live preview with demo data';
+    title.style.cssText = 'font-size:14px;font-weight:700;color:#0F172A;';
+    panel.appendChild(title);
+
+    const description = document.createElement('div');
+    description.textContent = regions.length
+      ? 'Showing the first app user’s saved values in the fields selected for this frame.'
+      : 'Add a region and choose a field to preview the first app user’s data here.';
+    description.style.cssText = 'margin-top:4px;margin-bottom:10px;font-size:12px;color:#64748B;';
+    panel.appendChild(description);
+
+    const canvas = document.createElement('div');
+    canvas.style.cssText = `position:relative;width:100%;aspect-ratio:${naturalWidth} / ${naturalHeight};overflow:hidden;border-radius:10px;background:linear-gradient(145deg,#fff7ed 0%,#fdba74 34%,#fda4af 67%,#312e81 100%);box-shadow:0 4px 16px rgba(15,23,42,.16);`;
+    panel.appendChild(canvas);
+
+    const frameOverlay = document.createElement('img');
+    frameOverlay.src = image.currentSrc || image.src;
+    frameOverlay.alt = 'Frame artwork preview';
+    frameOverlay.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:fill;z-index:1;pointer-events:none;';
+    canvas.appendChild(frameOverlay);
+
+    regions.forEach(region => {
+      const left = toPercent(region.x, 'x');
+      const top = toPercent(region.y, 'y');
+      const width = toPercent(region.width, 'x');
+      const height = toPercent(region.height, 'y');
+      if (width <= 0 || height <= 0) return;
+
+      const variableName = String(region.variableName || region.variable || region.title || '').toLowerCase();
+      const fieldType = String(region.type || region.frameType || region.data?.type || '').toLowerCase();
+      const isImage = fieldType === 'image';
+      const properties = region.properties || {};
+      const fontFamily = typeof properties.fontFamily === 'string' &&
+        /^[a-zA-Z0-9 ,"'_-]+$/.test(properties.fontFamily)
+        ? properties.fontFamily
+        : 'Arial,sans-serif';
+      const fontWeight = /^(normal|bold|[1-9]00)$/.test(String(properties.fontWeight || ''))
+        ? properties.fontWeight
+        : 700;
+      const fontColor = typeof properties.fontColor === 'string' &&
+        /^#[\da-f]{3,8}$/i.test(properties.fontColor)
+        ? properties.fontColor
+        : '';
+      const sample = document.createElement('div');
+      sample.style.cssText = `position:absolute;left:${left}%;top:${top}%;width:${width}%;height:${height}%;box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:1%;z-index:2;color:${fontColor || '#111827'};text-align:center;text-shadow:0 1px 2px rgba(255,255,255,.8);font-family:${fontFamily};font-size:clamp(7px,2.2vw,16px);font-weight:${fontWeight};`;
+
+      if (isImage) {
+        const imageUrl = getSafeUserImageUrl(getFirstUserFieldValue(user, region));
+        if (imageUrl) {
+          const portrait = document.createElement('img');
+          portrait.alt = 'First user image preview';
+          portrait.src = imageUrl;
+          portrait.referrerPolicy = 'no-referrer';
+          const photoShape = ['circle', 'rounded', 'square'].includes(properties.photoShape)
+            ? properties.photoShape
+            : 'circle';
+          const borderRadius = photoShape === 'circle' ? '50%' : photoShape === 'rounded' ? '12px' : '0';
+          portrait.style.cssText = `width:100%;height:100%;object-fit:cover;border:2px solid #fff;border-radius:${borderRadius};box-shadow:0 1px 5px rgba(15,23,42,.35);`;
+          sample.appendChild(portrait);
+        } else {
+          const badge = document.createElement('div');
+          badge.textContent = 'No image';
+          badge.style.cssText = 'width:82%;height:82%;max-width:100%;max-height:100%;display:flex;align-items:center;justify-content:center;border:2px solid #fff;border-radius:50%;background:linear-gradient(145deg,#fed7aa,#fb7185);box-shadow:0 1px 5px rgba(15,23,42,.35);color:#7C2D12;font:bold clamp(9px,2vw,18px) Arial,sans-serif;';
+          sample.appendChild(badge);
+        }
+      } else {
+        const text = document.createElement('span');
+        const value = getFirstUserFieldValue(user, region);
+        text.textContent = value === undefined || value === null || value === ''
+          ? 'Not provided'
+          : typeof value === 'object'
+            ? JSON.stringify(value)
+            : String(value);
+        text.style.cssText = 'max-width:100%;max-height:100%;overflow:hidden;';
+        sample.appendChild(text);
+      }
+      canvas.appendChild(sample);
+    });
+  }
+
+  function getFrameRegionsFromEditorDOM(image, editorColumn) {
+    if (!editorColumn) return [];
+    const imageRect = image.getBoundingClientRect();
+    const selects = Array.from(editorColumn.querySelectorAll('select'))
+      .filter(select => !select.dataset.framePhotoShape);
+    return selects.map(select => {
+      const selectedOption = select.selectedOptions && select.selectedOptions[0];
+      const fieldLabel = selectedOption ? selectedOption.textContent.trim() : '';
+      if (!fieldLabel || /choose type/i.test(fieldLabel)) return null;
+
+      let regionElement = select.parentElement;
+      while (regionElement && regionElement !== editorColumn) {
+        const style = getComputedStyle(regionElement);
+        if (style.position === 'absolute' &&
+          regionElement.querySelector('button') &&
+          regionElement.querySelector('select')) {
+          break;
+        }
+        regionElement = regionElement.parentElement;
+      }
+      if (!regionElement || regionElement === editorColumn) return null;
+
+      const rect = regionElement.getBoundingClientRect();
+      if (!rect.width || !rect.height || !imageRect.width || !imageRect.height) return null;
+      const variableMatch = fieldLabel.match(/\(([^)]+)\)\s*$/);
+      const variableName = variableMatch ? variableMatch[1] : fieldLabel;
+      const isImage = /(photo|picture|avatar|image|logo|symbol|emblem)/i.test(`${variableName} ${fieldLabel}`);
+      return {
+        x: (rect.left - imageRect.left) / imageRect.width * 100,
+        y: (rect.top - imageRect.top) / imageRect.height * 100,
+        width: rect.width / imageRect.width * 100,
+        height: rect.height / imageRect.height * 100,
+        title: fieldLabel,
+        variableName,
+        type: isImage ? 'image' : 'text',
+      };
+    }).filter(Boolean);
+  }
+
+  function enhanceFramePhotoShapeControls(modal, frameImage) {
+    if (!frameImage) return;
+    const stateHandle = getFrameEditorStateHandle(frameImage);
+    if (!stateHandle) return;
+
+    const selects = Array.from(modal.querySelectorAll('select'))
+      .filter(select => !select.dataset.framePhotoShape);
+    let regionIndex = 0;
+    selects.forEach(typeSelect => {
+      let regionElement = typeSelect.parentElement;
+      while (regionElement && regionElement !== modal) {
+        const style = getComputedStyle(regionElement);
+        if (style.position === 'absolute' &&
+          regionElement.querySelector('button') &&
+          regionElement.querySelector('select')) {
+          break;
+        }
+        regionElement = regionElement.parentElement;
+      }
+      if (!regionElement || regionElement === modal) return;
+
+      const currentIndex = regionIndex++;
+      const region = stateHandle.state.regions[currentIndex];
+      if (!region) return;
+      const fieldType = String(region.type || region.frameType || region.data?.type || '').toLowerCase();
+      const isImage = fieldType === 'image';
+      let shapeSelect = regionElement.querySelector('[data-frame-photo-shape]');
+
+      if (!shapeSelect) {
+        shapeSelect = document.createElement('select');
+        shapeSelect.dataset.framePhotoShape = 'true';
+        shapeSelect.setAttribute('aria-label', 'Photo corner shape');
+        shapeSelect.style.cssText = 'position:absolute;right:0;bottom:-76px;z-index:20;max-width:145px;padding:4px 6px;border:1px solid #CBD5E1;border-radius:4px;background:#fff;color:#0F172A;font-size:12px;';
+        [
+          ['circle', 'Photo: Circle'],
+          ['rounded', 'Photo: Rounded'],
+          ['square', 'Photo: Square'],
+        ].forEach(([value, label]) => {
+          const option = document.createElement('option');
+          option.value = value;
+          option.textContent = label;
+          shapeSelect.appendChild(option);
+        });
+        shapeSelect.addEventListener('change', () => {
+          const latestState = getFrameEditorStateHandle(frameImage);
+          const currentRegion = latestState && latestState.state.regions[currentIndex];
+          if (!latestState || !currentRegion) {
+            console.error('Could not save the selected photo shape for this frame region.');
+            return;
+          }
+          const properties = {
+            ...(currentRegion.properties || {}),
+            photoShape: shapeSelect.value,
+          };
+          if (typeof latestState.dispatch !== 'function') {
+            currentRegion.properties = properties;
+            return;
+          }
+          const regions = latestState.state.regions.map((item, index) => index === currentIndex
+            ? {
+                ...item,
+                properties,
+              }
+            : item
+          );
+          latestState.dispatch({ ...latestState.state, regions });
+        });
+        regionElement.appendChild(shapeSelect);
+      }
+
+      shapeSelect.style.display = isImage ? '' : 'none';
+      shapeSelect.value = region.properties?.photoShape || 'circle';
+    });
+  }
+
+  function enhanceFrameLivePreview() {
+    const modal = Array.from(document.querySelectorAll('.MuiDialog-paper')).find(element =>
+      /frame name/i.test(element.textContent || '') &&
+      /drag and drop a frame here/i.test(element.textContent || '')
+    );
+    if (!modal) return;
+
+    const frameImage = Array.from(modal.querySelectorAll('img')).find(image =>
+      /\/uploaded\/image\/frames\//i.test(image.currentSrc || image.src) ||
+      String(image.className || '').includes('makeStyles-img')
+    );
+
+    const gridItems = Array.from(modal.querySelectorAll('.MuiGrid-item'));
+    const previewColumn = frameImage
+      ? frameImage.closest('.MuiGrid-item') || frameImage.parentElement
+      : gridItems[gridItems.length - 1];
+    if (!previewColumn) return;
+
+    let panel = modal.querySelector('#frame-demo-live-preview');
+    if (!panel) {
+      panel = document.createElement('section');
+      panel.id = 'frame-demo-live-preview';
+      panel.style.cssText = 'margin:16px 0 0;padding:14px;border:1px solid #CBD5E1;border-radius:12px;background:#F8FAFC;';
+    }
+    if (panel.parentElement !== previewColumn) previewColumn.appendChild(panel);
+
+    enhanceFramePhotoShapeControls(modal, frameImage);
+
+    if (!frameImage) {
+      if (panel.__framePreviewStatus !== 'no-image') {
+        panel.replaceChildren();
+        const message = document.createElement('div');
+        message.textContent = 'Live preview with demo data';
+        message.style.cssText = 'font-size:14px;font-weight:700;color:#0F172A;';
+        panel.appendChild(message);
+        const hint = document.createElement('div');
+        hint.textContent = 'Upload a frame image and assign fields to its regions to preview the first user’s saved data.';
+        hint.style.cssText = 'margin-top:5px;color:#64748B;font-size:12px;';
+        panel.appendChild(hint);
+        panel.__framePreviewStatus = 'no-image';
+      }
+      return;
+    }
+
+    if (!frameImage.complete || !frameImage.naturalWidth || !frameImage.naturalHeight) return;
+    const getPreviewState = () => {
+      const state = getFrameEditorState(frameImage) || getFrameEditorState(modal);
+      return state && Array.isArray(state.regions) && state.regions.length
+        ? state
+        : { regions: getFrameRegionsFromEditorDOM(frameImage, previewColumn) };
+    };
+    const previewState = getPreviewState();
+
+    const regionSignature = previewState && Array.isArray(previewState.regions)
+      ? previewState.regions.map(region => ({
+          x: region.x,
+          y: region.y,
+          width: region.width,
+          height: region.height,
+          type: region.type,
+          variableName: region.variableName,
+          title: region.title,
+          properties: region.properties,
+          data: region.data,
+        }))
+      : [];
+    const signature = JSON.stringify({
+      src: frameImage.currentSrc || frameImage.src,
+      width: frameImage.naturalWidth,
+      height: frameImage.naturalHeight,
+      regions: regionSignature,
+    });
+    const userFieldSelection = getFramePreviewUserFieldSelection(previewState.regions);
+    if (panel.__firstFramePreviewUser &&
+      panel.__previewUserFieldsSignature === userFieldSelection.signature) {
+      const user = panel.__firstFramePreviewUser;
+      const userSignature = JSON.stringify({ id: user.id, fields: userFieldSelection.signature, frame: signature });
+      if (panel.__previewSignature !== userSignature) {
+        panel.__previewSignature = userSignature;
+        panel.__framePreviewStatus = 'loaded';
+        renderFrameDemoPreview(panel, frameImage, previewState, user);
+      }
+      return;
+    }
+
+    if (panel.__framePreviewStatus === 'loading' &&
+      panel.__requestedUserFieldsSignature === userFieldSelection.signature) return;
+    if (panel.__framePreviewStatus === 'error' &&
+      panel.__requestedUserFieldsSignature === userFieldSelection.signature) return;
+    panel.replaceChildren();
+    const title = document.createElement('div');
+    title.textContent = 'Live preview with demo data';
+    title.style.cssText = 'font-size:14px;font-weight:700;color:#0F172A;';
+    panel.appendChild(title);
+    const loading = document.createElement('div');
+    loading.textContent = 'Loading the first registered user’s data...';
+    loading.style.cssText = 'margin-top:5px;color:#64748B;font-size:12px;';
+    panel.appendChild(loading);
+    panel.__framePreviewStatus = 'loading';
+    panel.__requestedUserFieldsSignature = userFieldSelection.signature;
+
+    getFirstFramePreviewUser(userFieldSelection).then(user => {
+      if (!panel.isConnected ||
+        panel.__requestedUserFieldsSignature !== userFieldSelection.signature) return;
+      panel.__firstFramePreviewUser = user;
+      panel.__previewUserFieldsSignature = userFieldSelection.signature;
+      panel.__framePreviewStatus = '';
+      enhanceFrameLivePreview();
+    }).catch(error => {
+      if (!panel.isConnected ||
+        panel.__requestedUserFieldsSignature !== userFieldSelection.signature) return;
+      panel.replaceChildren();
+      const title = document.createElement('div');
+      title.textContent = 'Live preview with user data';
+      title.style.cssText = 'font-size:14px;font-weight:700;color:#0F172A;';
+      panel.appendChild(title);
+      const message = document.createElement('div');
+      message.textContent = error.message;
+      message.style.cssText = 'margin-top:5px;color:#991B1B;font-size:12px;';
+      panel.appendChild(message);
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.textContent = 'Retry';
+      retry.style.cssText = 'margin-top:8px;padding:5px 10px;border:1px solid #CBD5E1;border-radius:6px;background:#fff;cursor:pointer;';
+      retry.addEventListener('click', () => {
+        firstFramePreviewUserRequests.delete(userFieldSelection.signature);
+        panel.__framePreviewStatus = '';
+        enhanceFrameLivePreview();
+      });
+      panel.appendChild(retry);
+      panel.__framePreviewStatus = 'error';
+    });
+  }
+
   // Hook into popstate for SPA navigation
   window.addEventListener('popstate', () => {
-    updateAdminPageClass();
-    closeMobileNavigation();
     injectAppScreensStudio();
+    injectUserFormStudio();
     injectDashboardEnhancements();
-    enhanceCategoriesPage();
+    enhanceRegistrationFieldsForFrames();
+    enhanceFestivalPostAudience();
+    enhanceFrameLivePreview();
     enhancePostsCalendarPage();
     fixPinVisibility();
+    enhanceAppUserRegistrationDetails();
     setupModalEnhancer();
   });
 
   // Periodic observer to catch single-page route navigation & DOM changes
   setInterval(() => {
-    updateAdminPageClass();
     enhanceNavbar();
     injectDashboardEnhancements();
     injectAppScreensStudio();
-    enhanceCategoriesPage();
+    injectUserFormStudio();
+    enhanceRegistrationFieldsForFrames();
+    enhanceFestivalPostAudience();
+    enhanceFrameLivePreview();
     enhancePostsCalendarPage();
     fixSidebarAndProfile();
     fixPinVisibility();
+    enhanceAppUserRegistrationDetails();
   }, 200);
 
   window.addEventListener('DOMContentLoaded', () => {
-    updateAdminPageClass();
     enhanceNavbar();
     injectDashboardEnhancements();
     injectAppScreensStudio();
-    enhanceCategoriesPage();
+    injectUserFormStudio();
+    enhanceRegistrationFieldsForFrames();
+    enhanceFestivalPostAudience();
+    enhanceFrameLivePreview();
     enhancePostsCalendarPage();
     fixSidebarAndProfile();
     fixPinVisibility();
+    enhanceAppUserRegistrationDetails();
     setupModalEnhancer();
+    setupSubcategoryNotificationAudience();
   });
 })();
 

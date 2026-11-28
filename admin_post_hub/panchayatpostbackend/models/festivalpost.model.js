@@ -20,6 +20,10 @@ const festivalPostSchema = mongoose.Schema(
       ref: "festivals",
       required: true,
     },
+    targetUserCategory: {
+      type: String,
+      default: null,
+    },
     status: {
       type: Boolean,
       default: true,

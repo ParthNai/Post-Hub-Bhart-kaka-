@@ -11,6 +11,7 @@ const {
   Greeting,
 } = require("../../models");
 const { shuffle } = require("../../utils/functions");
+const { isSubcategoryVisible } = require("./category.service");
 
 const all = async (userId) => {
   try {
@@ -37,8 +38,12 @@ const all = async (userId) => {
       : [];
     const currentStart = moment().startOf("day").toDate();
     const currentEnd = moment().add(1, "month").startOf("day").toDate();
+    const visibleFestivalPosts = user && user.userCategory
+      ? { $or: [{ targetUserCategory: null }, { targetUserCategory: user.userCategory }] }
+      : { targetUserCategory: null };
 
     let upComing = await FestivalPost.find({
+      ...visibleFestivalPosts,
       postStartDate: {
         $gte: currentStart,
         $lte: currentEnd,
@@ -48,6 +53,7 @@ const all = async (userId) => {
 
     if (!upComing || upComing.length === 0) {
       upComing = await FestivalPost.find({
+        ...visibleFestivalPosts,
         status: true,
       }).sort({ postStartDate: -1, createdAt: -1 }).limit(30);
     }
@@ -121,11 +127,26 @@ const all = async (userId) => {
     //     );
     //   })
     // );
+    const todayWeekday = new Date()
+      .toLocaleDateString("en-US", {
+        weekday: "long",
+        timeZone: "Asia/Kolkata",
+      })
+      .toLowerCase();
+    const visibleCategories = [{ targetUserCategory: null }];
+    if (user && user.userCategory) {
+      visibleCategories.push({ targetUserCategory: user.userCategory });
+    }
+
     const mysubCategories = await Subcategory.aggregate([
       {
         $match: {
           status: true,
           categoryId: { $in: categoryArr.map((d) => d._id) },
+          $and: [
+            { $or: [{ weekday: null }, { weekday: "" }, { weekday: todayWeekday }] },
+            { $or: visibleCategories },
+          ],
         },
       },
       {
@@ -157,7 +178,7 @@ const all = async (userId) => {
       await Promise.all(
         user?.personalSubcategories.map(async (cate) => {
           const sub = await Subcategory.findById(cate);
-          if (!sub) {
+          if (!isSubcategoryVisible(sub, user.userCategory, todayWeekday)) {
             return true;
           }
 
