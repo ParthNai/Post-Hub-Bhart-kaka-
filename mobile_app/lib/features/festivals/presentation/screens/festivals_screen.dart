@@ -1,24 +1,35 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:panchayat_post/core/constants/app_colors.dart';
 import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
 import 'package:panchayat_post/core/services/app_config_service.dart';
+import 'package:panchayat_post/core/services/firebase_notification_service.dart';
 import 'package:panchayat_post/core/services/session_service.dart';
+import 'package:panchayat_post/core/widgets/panchayat_bottom_nav.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
+import 'package:panchayat_post/core/widgets/whatsapp_icon.dart';
 import 'package:panchayat_post/features/auth/data/auth_service.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_profile.dart';
-import 'package:panchayat_post/features/editor/domain/models/poster_template_project.dart';
 import 'package:panchayat_post/features/editor/presentation/screens/plain_poster_screen.dart';
+import 'package:panchayat_post/features/editor/presentation/widgets/poster_frame_overlay.dart';
 import 'package:panchayat_post/features/festivals/data/services/festival_service.dart';
 import 'package:panchayat_post/features/festivals/domain/models/festival_item.dart';
 import 'package:panchayat_post/features/festivals/presentation/screens/greetings_screen.dart';
 import 'package:panchayat_post/features/home/data/home_content_service.dart';
 import 'package:panchayat_post/features/splash/presentation/widgets/brand_logo_widget.dart';
+import 'package:panchayat_post/features/subscription/data/subscription_service.dart';
+import 'package:panchayat_post/features/subscription/presentation/widgets/subscription_badges.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// Replace this URL when the client provides the final website link.
-const String kClientWebsiteUrl = 'https://panchayat.kparkit.com';
+/// Official portal opened from the Home quick-action Website tile.
+const String kClientWebsiteUrl = 'https://egrampanchayat.in/';
 
 /// Screen 10: Festival & Upcoming Events Listing
 /// Matching the approved Screen 10 UI reference image with high fidelity.
@@ -27,16 +38,29 @@ class FestivalsScreen extends StatefulWidget {
     super.key,
     this.authService,
     this.festivalService,
+    this.homeContentService,
   });
 
   final AuthService? authService;
   final FestivalService? festivalService;
+  final HomeContentService? homeContentService;
 
   @override
   State<FestivalsScreen> createState() => _FestivalsScreenState();
 }
 
-class _FestivalsScreenState extends State<FestivalsScreen> {
+class _HomeCategoryItemData {
+  const _HomeCategoryItemData({
+    required this.imageUrl,
+    required this.routeArguments,
+  });
+
+  final String imageUrl;
+  final Map<String, dynamic> routeArguments;
+}
+
+class _FestivalsScreenState extends State<FestivalsScreen>
+    with WidgetsBindingObserver {
   late final AuthService _authService;
   late final FestivalService _festivalService;
 
@@ -47,6 +71,7 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
   String _selectedCategory = 'all';
   bool _upcomingOnly = false;
   int _selectedNavIndex = 0; // Home / Festivals tab active (index 0)
+  bool _exploreBlocked = false;
 
   // Hero slider state (loaded from Admin App Control / Sliders / showInHero festivals)
   final PageController _heroPageController = PageController();
@@ -54,10 +79,14 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
   Timer? _heroTimer;
   List<Map<String, String>> _heroSliders = const [];
   List<HomeSubcategorySection> _homeSubcategorySections = const [];
+  List<HomeGreetingSection> _homeGreetings = const [];
+  bool _showHomeGreetingsFirst = false;
+  List<FestivalItem> _adminFestivals = const [];
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _authService = widget.authService ?? AuthService();
     _festivalService = widget.festivalService ?? FestivalService();
     _loadUserProfile();
@@ -66,12 +95,59 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
     _searchController.addListener(() {
       setState(() {});
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(
+        FirebaseNotificationService.instance.consumePendingNotificationTap(),
+      );
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_loadUserProfile());
+      unawaited(SubscriptionService.instance.fetchLimits());
+      unawaited(_loadAdminFestivals());
+    }
   }
 
   Future<void> _loadAdminFestivals() async {
     await AppConfigService.instance.refreshConfig();
-    final slidersRaw = await AppConfigService.instance.fetchAdminSliders();
-    final festivals = await _festivalService.fetchAdminFestivals();
+
+    List<Map<String, dynamic>> slidersRaw = const [];
+    List<FestivalItem> festivals = const [];
+    HomeExploreContent? homeContent;
+    bool exploreBlocked = false;
+
+    await Future.wait([
+      AppConfigService.instance
+          .fetchAdminSliders()
+          .then((value) => slidersRaw = value)
+          .catchError((_) => const <Map<String, dynamic>>[]),
+      _festivalService
+          .fetchAdminFestivals()
+          .then((value) => festivals = value)
+          .catchError((_) => const <FestivalItem>[]),
+      (widget.homeContentService ??
+              HomeContentService(sessionService: SessionService()))
+          .load()
+          .then<void>((value) {
+            homeContent = value;
+            exploreBlocked = value.blocked;
+            if (mounted) {
+              setState(() {
+                _exploreBlocked = exploreBlocked;
+                _homeSubcategorySections =
+                    exploreBlocked ? const [] : value.subcategories;
+                _homeGreetings =
+                    exploreBlocked ? const [] : value.homeGreetings;
+                _showHomeGreetingsFirst =
+                    !exploreBlocked && value.showHomeGreetingsFirst;
+              });
+            }
+          })
+          .catchError((_) {}),
+    ]);
 
     final mappedSliders = <Map<String, String>>[];
     final remoteConfig = AppConfigService.instance.config;
@@ -127,18 +203,47 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
       }
     }
 
-    List<HomeSubcategorySection> subcategorySections = const [];
-    try {
-      final homeContent = await HomeContentService(
-        sessionService: SessionService(),
-      ).load();
-      subcategorySections = homeContent.subcategories;
-    } catch (_) {}
+    final List<HomeSubcategorySection> subcategorySections =
+        (!exploreBlocked && homeContent != null)
+            ? homeContent!.subcategories
+            : const [];
+    final List<HomeGreetingSection> homeGreetings =
+        (!exploreBlocked && homeContent != null)
+            ? homeContent!.homeGreetings
+            : const [];
+    final bool showHomeGreetingsFirst =
+        (!exploreBlocked && homeContent != null)
+            ? homeContent!.showHomeGreetingsFirst
+            : false;
+
+    // Prepend active landscape Festival Hero Ads from GET /api/explore data.heroAds
+    if (!exploreBlocked &&
+        homeContent != null &&
+        homeContent!.heroAds.isNotEmpty) {
+      final adSlides = <Map<String, String>>[];
+      for (final ad in homeContent!.heroAds) {
+        if (ad.imageUrl.isEmpty) continue;
+        mappedSliders.removeWhere((s) => s['imageUrl'] == ad.imageUrl);
+        adSlides.add({
+          'title': ad.festivalName.isNotEmpty ? ad.festivalName : 'Festival',
+          'description': ad.festivalDescription,
+          'imageUrl': ad.imageUrl,
+          'festivalId': ad.festivalId,
+          'isHeroAd': 'true',
+          'isEditable': 'true',
+        });
+      }
+      mappedSliders.insertAll(0, adSlides);
+    }
 
     if (mounted) {
       setState(() {
         _heroSliders = mappedSliders;
         _homeSubcategorySections = subcategorySections;
+        _homeGreetings = homeGreetings;
+        _showHomeGreetingsFirst = showHomeGreetingsFirst;
+        _exploreBlocked = exploreBlocked;
+        _adminFestivals = festivals;
       });
     }
   }
@@ -158,6 +263,7 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _heroTimer?.cancel();
     _heroPageController.dispose();
     _searchController.dispose();
@@ -166,7 +272,8 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
   }
 
   Future<void> _loadUserProfile() async {
-    final user = await _authService.getCurrentUser();
+    final user = await _authService.getCurrentUser(refreshRemote: true);
+    PosterFrames.loadPersonalFramesFromUser(user);
     if (mounted) {
       setState(() {
         _currentUser = user;
@@ -178,7 +285,7 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
     if (index == 0) {
       setState(() => _selectedNavIndex = 0);
     } else if (index == 2) {
-      _showAllTemplatesLibrary(context);
+      _showBuyFramesSheet(context);
     } else if (index == 3) {
       Navigator.of(context).pushNamed(AppRoutes.myDesigns).then((_) {
         if (mounted) {
@@ -194,14 +301,30 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
     }
   }
 
+  void _showBuyFramesSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
+      ),
+      builder: (ctx) => _BuyFramesSheet(
+        currentUser: _currentUser,
+      ),
+    );
+  }
+
   // --- Modals and Sheets ---
 
   void _showUpcomingPostsSheet(BuildContext context) {
     final strings = LocaleScope.of(context).strings;
-    final upcomingFestivals = _festivalService
-        .getUpcomingFestivals()
-        .where((f) => f.isUpcoming)
-        .toList();
+    final upcomingFestivals = FestivalService.sortNearestComingFirst(
+      _festivalService
+          .getUpcomingFestivals()
+          .where((f) => f.isUpcoming)
+          .toList(),
+    );
 
     showModalBottomSheet(
       context: context,
@@ -279,11 +402,16 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
                         padding: const EdgeInsets.only(top: 8.0, bottom: 16.0),
                         itemCount: upcomingFestivals.length,
                         gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
+                            SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: responsiveGridColumns(
+                            context,
+                            mobile: 2,
+                            desktop: 3,
+                            wideDesktop: 4,
+                          ),
                           crossAxisSpacing: 12.0,
                           mainAxisSpacing: 12.0,
-                          childAspectRatio: 0.95,
+                          childAspectRatio: 6 / 8,
                         ),
                         itemBuilder: (context, index) {
                           return _buildFestivalGridCard(
@@ -300,245 +428,172 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
     );
   }
 
-  void _showAllTemplatesLibrary(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
+  Widget _buildHeaderWhatsAppButton({double size = 36.0}) {
+    return Tooltip(
+      message: 'WhatsApp Support',
+      child: Semantics(
+        button: true,
+        label: 'WhatsApp Support',
+        child: GestureDetector(
+          key: const ValueKey('header_whatsapp_support_btn'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => openWhatsAppSupport(
+            uniqueId: _currentUser?.uniqueId,
+            context: context,
+          ),
+          child: WhatsAppIcon(
+            size: size,
+            showShadow: true,
+          ),
+        ),
       ),
-      builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.8,
-        maxChildSize: 0.95,
-        expand: false,
-        builder: (_, scrollController) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18.0, vertical: 16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFCBD5E1),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14.0),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    );
+  }
+
+  Widget _buildTopHeader(AppStrings strings) {
+    final uniqueId = _currentUser?.uniqueId?.trim() ?? '';
+    final hasUniqueId = uniqueId.isNotEmpty;
+
+    return Container(
+      key: const ValueKey('festivals_top_header'),
+      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(
+          bottom: BorderSide(color: Color(0xFFF1F5F9), width: 1.0),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          // Panchayat Post Logo (synced from Admin Panel App Icon / Logo)
+          const BrandLogoWidget(
+            width: 32.0,
+            height: 32.0,
+          ),
+          const SizedBox(width: 6.0),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 72.0),
+            child: const FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Expanded(
-                    child: Text(
-                      'All Festival Templates',
-                      style: TextStyle(
-                        fontSize: 18.0,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textNavy,
-                      ),
+                  Text(
+                    'Panchayat',
+                    style: TextStyle(
+                      fontSize: 12.0,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.textNavy,
+                      height: 1.1,
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.of(ctx).pop(),
+                  Text(
+                    'Post',
+                    style: TextStyle(
+                      fontSize: 12.0,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.primaryBlue,
+                      height: 1.1,
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 10.0),
-              Expanded(
-                child: AppConfigService.instance.config.templates.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'No templates uploaded from Admin yet.',
-                          style: TextStyle(color: Color(0xFF64748B)),
-                        ),
-                      )
-                    : GridView.count(
-                        controller: scrollController,
-                        crossAxisCount: 2,
-                        crossAxisSpacing: 12.0,
-                        mainAxisSpacing: 12.0,
-                        childAspectRatio: 0.9,
-                        children: AppConfigService.instance.config.templates
-                            .map((tpl) => _buildTemplateItem(
-                                  tpl.name,
-                                  AppConfigService.instance.resolveMediaUrl(
-                                    tpl.thumbnailUrl ?? tpl.backgroundImageUrl,
-                                  ),
-                                ))
-                            .toList(),
-                      ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTemplateItem(String title, String asset) {
-    return GestureDetector(
-      onTap: () {
-        Navigator.of(context).pop();
-        final project = PosterTemplateProject.createDefaultNavratriProject(
-          templateId: 'tpl_${title.toLowerCase().replaceAll(' ', '_')}',
-          imageAsset: asset,
-          title: title,
-        );
-        Navigator.of(context).pushNamed(
-          AppRoutes.posterEditor,
-          arguments: project,
-        );
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14.0),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
             ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(14.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: _buildAdminImage(asset, fit: BoxFit.cover),
-              ),
-              Container(
-                color: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 6.0),
-                child: Text(
-                  title,
+          ),
+
+          // Vertical divider
+          Container(
+            height: 24.0,
+            width: 1.0,
+            color: const Color(0xFFCBD5E1),
+            margin: const EdgeInsets.symmetric(horizontal: 10.0),
+          ),
+
+          // Page Title & Subtitle
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  strings.festivalsPageTitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 15.0,
+                    fontWeight: FontWeight.w800,
                     color: AppColors.textNavy,
+                    height: 1.15,
                   ),
                 ),
-              ),
-            ],
+                Text(
+                  strings.festivalsPageSubtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w500,
+                    color: Color(0xFF64748B),
+                    height: 1.2,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ),
-    );
-  }
 
-  void _showProfileDrawer(BuildContext context) {
-    final strings = LocaleScope.of(context).strings;
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 22.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFCBD5E1),
-                  borderRadius: BorderRadius.circular(2),
+          const SizedBox(width: 10.0),
+
+          // Unique ID pill (constrained rather than flex-competing with title)
+          if (hasUniqueId) ...[
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 92.0),
+              child: GestureDetector(
+                key: const ValueKey('header_unique_id_pill'),
+                onTap: () {
+                  Clipboard.setData(ClipboardData(text: '#$uniqueId'));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('User ID copied!'),
+                      duration: Duration(seconds: 1),
+                      backgroundColor: Color(0xFF6D28D9),
+                    ),
+                  );
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8.0,
+                    vertical: 4.0,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEDE9FE),
+                    borderRadius: BorderRadius.circular(20.0),
+                    border: Border.all(
+                      color: const Color(0xFF6D28D9),
+                      width: 1.0,
+                    ),
+                  ),
+                  child: Text(
+                    'ID: #$uniqueId',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 10.0,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF6D28D9),
+                    ),
+                  ),
                 ),
               ),
             ),
-            const SizedBox(height: 16.0),
-            _buildAvatarWidget(size: 64.0),
-            const SizedBox(height: 10.0),
-            Text(
-              _currentUser?.effectiveDisplayName ?? 'Rahul Patel',
-              style: const TextStyle(
-                fontSize: 18.0,
-                fontWeight: FontWeight.w800,
-                color: AppColors.textNavy,
-              ),
-            ),
-            Text(
-              '@${_currentUser?.username ?? 'rahul17'} • ${_currentUser?.villageCity ?? 'Palanpur, Gujarat'}',
-              style: const TextStyle(fontSize: 13.0, color: Color(0xFF64748B)),
-            ),
-            const SizedBox(height: 16.0),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.edit_outlined, color: Color(0xFF6D28D9)),
-              title: Text(strings.editProfileButton,
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                Navigator.of(context).pushNamed(AppRoutes.profileSetup);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.person_outline_rounded, color: Color(0xFF6D28D9)),
-              title: const Text('My Profile',
-                  style: TextStyle(fontWeight: FontWeight.w600)),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                Navigator.of(context).pushNamed(AppRoutes.profile);
-              },
-            ),
+            const SizedBox(width: 12.0),
           ],
-        ),
-      ),
-    );
-  }
 
-  Widget _buildAvatarWidget({double size = 36.0}) {
-    final photoUrl = _currentUser?.profilePhotoUrl;
-    final hasNetworkPhoto = photoUrl != null &&
-        photoUrl.isNotEmpty &&
-        (photoUrl.startsWith('http') || photoUrl.startsWith('/'));
-
-    return GestureDetector(
-      onTap: () => _showProfileDrawer(context),
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: const Color(0xFFEDE9FE),
-          border: Border.all(color: const Color(0xFF6D28D9), width: 1.5),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 4,
-              offset: const Offset(0, 1),
-            ),
-          ],
-          image: hasNetworkPhoto
-              ? DecorationImage(
-                  image: NetworkImage(
-                    AppConfigService.instance.resolveMediaUrl(photoUrl),
-                  ),
-                  fit: BoxFit.cover,
-                )
-              : null,
-        ),
-        child: !hasNetworkPhoto
-            ? Icon(
-                Icons.person_rounded,
-                size: size * 0.56,
-                color: const Color(0xFF6D28D9),
-              )
-            : null,
+          // WhatsApp Support (Top-Right)
+          _buildHeaderWhatsAppButton(size: 36.0),
+        ],
       ),
     );
   }
@@ -565,90 +620,15 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
 
     return Scaffold(
       backgroundColor: const Color(0xFFFCFCFD),
-      body: SafeArea(
-        child: Column(
+      body: DesktopNavigationShell(
+        selectedIndex: _selectedNavIndex,
+        uniqueId: _currentUser?.uniqueId,
+        onTapOverride: _onNavTapped,
+        body: SafeArea(
+          child: Column(
           children: [
-            // A. Header (Panchayat Post + Festivals Title + Bell + Avatar)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
-              child: Row(
-                children: [
-                  // Panchayat Post Logo (synced from Admin Panel App Icon / Logo)
-                  const BrandLogoWidget(
-                    width: 32.0,
-                    height: 32.0,
-                  ),
-                  const SizedBox(width: 5.0),
-                  const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Panchayat',
-                        style: TextStyle(
-                          fontSize: 12.0,
-                          fontWeight: FontWeight.w900,
-                          color: AppColors.textNavy,
-                          height: 1.1,
-                        ),
-                      ),
-                      Text(
-                        'Post',
-                        style: TextStyle(
-                          fontSize: 12.0,
-                          fontWeight: FontWeight.w900,
-                          color: AppColors.primaryBlue,
-                          height: 1.1,
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  // Vertical divider
-                  Container(
-                    height: 24.0,
-                    width: 1.0,
-                    color: const Color(0xFFCBD5E1),
-                    margin: const EdgeInsets.symmetric(horizontal: 8.0),
-                  ),
-
-                  // Page Title & Subtitle
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          strings.festivalsPageTitle,
-                          style: const TextStyle(
-                            fontSize: 15.0,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textNavy,
-                            height: 1.1,
-                          ),
-                        ),
-                        Text(
-                          strings.festivalsPageSubtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w500,
-                            color: Color(0xFF64748B),
-                            height: 1.15,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(width: 6.0),
-
-                  // Profile Avatar
-                  _buildAvatarWidget(size: 34.0),
-                ],
-              ),
-            ),
+            // A. Header (Panchayat Post + Festivals Title + ID Pill + WhatsApp Support)
+            _buildTopHeader(strings),
 
             // Scrollable Content
             Expanded(
@@ -656,8 +636,10 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
                 onRefresh: _loadAdminFestivals,
                 color: const Color(0xFF6D28D9),
                 child: SingleChildScrollView(
-                  physics: const AlwaysScrollableScrollPhysics(
-                    parent: BouncingScrollPhysics(),
+                  physics: AlwaysScrollableScrollPhysics(
+                    parent: kIsWeb
+                        ? const ClampingScrollPhysics()
+                        : const BouncingScrollPhysics(),
                   ),
                 padding: const EdgeInsets.only(bottom: 12.0),
                 child: Column(
@@ -666,79 +648,47 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
                     // A. Admin Hero Banner Section (hidden if no hero uploaded)
                     _buildHeroSection(),
 
-                    // B. Search Bar with Filter
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
-                      child: Container(
-                        height: 46.0,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(24.0),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.03),
-                              blurRadius: 6,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          children: [
-                            const SizedBox(width: 14.0),
-                            const Icon(
-                              Icons.search_rounded,
-                              size: 20.0,
-                              color: Color(0xFF94A3B8),
-                            ),
-                            const SizedBox(width: 10.0),
-                            Expanded(
-                              child: TextField(
-                                controller: _searchController,
-                                style: const TextStyle(
-                                  fontSize: 13.5,
-                                  color: AppColors.textNavy,
-                                ),
-                                decoration: InputDecoration(
-                                  hintText: strings.searchFestivalsHint,
-                                  hintStyle: const TextStyle(
-                                    fontSize: 13.0,
-                                    color: Color(0xFF94A3B8),
-                                  ),
-                                  border: InputBorder.none,
-                                  isDense: true,
-                                  contentPadding: EdgeInsets.zero,
-                                ),
-                              ),
-                            ),
-                            if (_searchController.text.isNotEmpty)
-                              GestureDetector(
-                                onTap: () => _searchController.clear(),
-                                child: const Padding(
-                                  padding: EdgeInsets.symmetric(horizontal: 6.0),
-                                  child: Icon(Icons.close_rounded,
-                                      size: 18.0, color: Color(0xFF94A3B8)),
-                                ),
-                              ),
-                            const SizedBox(width: 8.0),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12.0),
-
                     // 4 Working Quick Options (Plain Page, Text, Studio, My Designs)
                     _buildQuickActionOptions(context),
                     const SizedBox(height: 14.0),
 
-                    // E. Upcoming Festivals Section (2-Column Grid)
-                    _buildUpcomingFestivalsGridSection(strings, displayedFestivals),
-                    const SizedBox(height: 16.0),
+                    // Credits & Plan Strip
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: AccountPlanChip(compact: false),
+                      ),
+                    ),
 
-                    // F. Home Category Subcategory Sections (sorted by Priority)
-                    if (query.isEmpty) ...[
-                      _buildSubcategorySections(context),
-                      const SizedBox(height: 12.0),
+                    if (_exploreBlocked ||
+                        (SubscriptionService
+                                .instance
+                                .currentStatus
+                                ?.isExhaustedOrBlocked ??
+                            false)) ...[
+                      CreditsExhaustedPaywall(
+                        onRefresh: _loadAdminFestivals,
+                      ),
+                    ] else ...[
+                      // E. Upcoming Festivals Section (2-Column Grid)
+                      _buildUpcomingFestivalsGridSection(strings, displayedFestivals),
+                      const SizedBox(height: 16.0),
+
+                      // F. Home Greetings & Category Subcategory Sections
+                      // Render Greetings immediately after Today's Post whenever
+                      // non-empty or showHomeGreetingsFirst == true.
+                      if (query.isEmpty) ...[
+                        if (_homeGreetings.isNotEmpty ||
+                            _showHomeGreetingsFirst) ...[
+                          _buildHomeGreetingSections(context),
+                          _buildSubcategorySections(context),
+                        ] else ...[
+                          _buildSubcategorySections(context),
+                          _buildHomeGreetingSections(context),
+                        ],
+                        const SizedBox(height: 12.0),
+                      ],
                     ],
                   ],
                 ),
@@ -746,9 +696,10 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
               ),
             ),
 
-            // G. Bottom Navigation Bar
-            _buildBottomNavigationBar(strings),
+            // G. Bottom Navigation Bar (hidden on Desktop where left sidebar is active)
+            if (!isDesktopViewport(context)) _buildBottomNavigationBar(strings),
           ],
+        ),
         ),
       ),
     );
@@ -922,12 +873,10 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
           child: Stack(
             children: [
               const Center(
-                child: Text(
-                  '★',
-                  style: TextStyle(
-                    fontSize: 22.0,
-                    color: Color(0xFFD97706),
-                  ),
+                child: Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 26.0,
+                  color: Color(0xFFD97706),
                 ),
               ),
               Positioned(
@@ -1124,11 +1073,11 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: festivals.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: responsiveGridColumns(context),
                 crossAxisSpacing: 12.0,
                 mainAxisSpacing: 12.0,
-                childAspectRatio: 0.95,
+                childAspectRatio: 6 / 8,
               ),
               itemBuilder: (context, index) {
                 return _buildFestivalGridCard(strings, festivals[index]);
@@ -1146,66 +1095,10 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
               separatorBuilder: (_, _) => const SizedBox(width: 14.0),
               itemBuilder: (context, index) {
                 final item = festivals[index];
-                return InkWell(
-                  borderRadius: BorderRadius.circular(14.0),
+                return _buildPosterCircleTile(
+                  imageUrl: item.imageAsset,
+                  label: item.name,
                   onTap: () => _openFestivalItem(item),
-                  child: SizedBox(
-                    width: 76.0,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 72.0,
-                          height: 72.0,
-                          padding: const EdgeInsets.all(2.5),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [Color(0xFFFACC15), Color(0xFF2563EB)],
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFF2563EB)
-                                    .withValues(alpha: 0.14),
-                                blurRadius: 6,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: Container(
-                            padding: const EdgeInsets.all(2.0),
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Colors.white,
-                            ),
-                            child: ClipOval(
-                              child: _buildAdminImage(
-                                item.imageAsset,
-                                width: 63.0,
-                                height: 63.0,
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 6.0),
-                        Text(
-                          item.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 11.0,
-                            fontWeight: FontWeight.w700,
-                            height: 1.15,
-                            color: Color(0xFF1E293B),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                 );
               },
             ),
@@ -1255,22 +1148,16 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
   }
 
   Widget _buildFestivalGridCard(AppStrings strings, FestivalItem item) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(16.0),
-      onTap: () => _openFestivalItem(item),
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16.0),
-          border: Border.all(color: const Color(0xFFF1F5F9)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
+    return RepaintBoundary(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16.0),
+        onTap: () => _openFestivalItem(item),
+        child: Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16.0),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(16.0),
           child: Stack(
@@ -1279,12 +1166,45 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
               // Full uncropped template preview
               Container(
                 color: const Color(0xFFF8FAFC),
-                child: _buildAdminImage(
-                  item.imageAsset,
-                  width: double.infinity,
-                  height: double.infinity,
-                  fit: BoxFit.contain,
-                ),
+                child: item.isVideo
+                    ? Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                        ),
+                        child: const Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.play_circle_fill_rounded,
+                                color: Colors.white,
+                                size: 44.0,
+                              ),
+                              SizedBox(height: 6.0),
+                              Text(
+                                'VIDEO',
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1.0,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : _buildAdminImage(
+                        item.imageAsset,
+                        width: double.infinity,
+                        height: double.infinity,
+                        fit: BoxFit.contain,
+                        cacheWidth: 420,
+                      ),
               ),
 
               if (item.isUpcoming)
@@ -1362,7 +1282,503 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
           ),
         ),
       ),
+      ),
     );
+  }
+
+  Widget _buildPosterCircleTile({
+    required String imageUrl,
+    required VoidCallback onTap,
+    String? label,
+    bool isLocked = false,
+    double circleSize = 72.0,
+    double tileWidth = 76.0,
+  }) {
+    final hasLabel = label != null && label.trim().isNotEmpty;
+    final resolvedTileWidth = hasLabel ? tileWidth : circleSize;
+    final innerImageSize = (circleSize - 9.0).clamp(40.0, 63.0);
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(14.0),
+      onTap: onTap,
+      child: SizedBox(
+        width: resolvedTileWidth,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  width: circleSize,
+                  height: circleSize,
+                  padding: const EdgeInsets.all(2.5),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFFFACC15), Color(0xFF2563EB)],
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF2563EB).withValues(alpha: 0.14),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.all(2.0),
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white,
+                    ),
+                    child: ClipOval(
+                      child: _buildAdminImage(
+                        imageUrl,
+                        width: innerImageSize,
+                        height: innerImageSize,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                  ),
+                ),
+                if (isLocked)
+                  const Positioned(
+                    top: -2,
+                    right: -2,
+                    child: VipLockBadge(compact: true),
+                  ),
+              ],
+            ),
+            if (hasLabel) ...[
+              const SizedBox(height: 6.0),
+              Text(
+                label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 11.0,
+                  fontWeight: FontWeight.w700,
+                  height: 1.15,
+                  color: Color(0xFF1E293B),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPosterSquareTile({
+    required String imageUrl,
+    required VoidCallback onTap,
+    String? label,
+    bool isLocked = false,
+    double tileSize = 72.0,
+    double? tileHeight,
+    double tileWidth = 76.0,
+  }) {
+    final hasLabel = label != null && label.trim().isNotEmpty;
+    final resolvedTileWidth = hasLabel ? tileWidth : tileSize;
+    final resolvedTileHeight = tileHeight ?? (tileSize * 1.25);
+    final innerImageWidth = (tileSize - 6.0).clamp(40.0, 68.0);
+    final innerImageHeight = (resolvedTileHeight - 6.0).clamp(50.0, 88.0);
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(14.0),
+      onTap: onTap,
+      child: SizedBox(
+        width: resolvedTileWidth,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  width: tileSize,
+                  height: resolvedTileHeight,
+                  padding: const EdgeInsets.all(3.0),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12.0),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF0F172A).withValues(alpha: 0.06),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(9.0),
+                    child: _buildAdminImage(
+                      imageUrl,
+                      width: innerImageWidth,
+                      height: innerImageHeight,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                ),
+                if (isLocked)
+                  const Positioned(
+                    top: -4,
+                    right: -4,
+                    child: VipLockBadge(compact: true),
+                  ),
+              ],
+            ),
+            if (hasLabel) ...[
+              const SizedBox(height: 6.0),
+              Text(
+                label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 11.0,
+                  fontWeight: FontWeight.w700,
+                  height: 1.15,
+                  color: Color(0xFF1E293B),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openHomeCategoryDetail(
+    BuildContext context,
+    _HomeCategoryItemData item,
+  ) {
+    Navigator.of(context).pushNamed(
+      AppRoutes.festivalDetail,
+      arguments: item.routeArguments,
+    );
+  }
+
+  void _showCategoryItemsSheet(
+    BuildContext context, {
+    required String title,
+    required Color accentColor,
+    required List<_HomeCategoryItemData> items,
+    required bool isLocked,
+  }) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        initialChildSize: 0.78,
+        maxChildSize: 0.95,
+        minChildSize: 0.5,
+        expand: false,
+        builder: (_, scrollController) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 16.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14.0),
+              Row(
+                children: [
+                  Container(
+                    width: 4.0,
+                    height: 18.0,
+                    decoration: BoxDecoration(
+                      color: accentColor,
+                      borderRadius: BorderRadius.circular(2.0),
+                    ),
+                  ),
+                  const SizedBox(width: 8.0),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 18.0,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textNavy,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+              const Divider(),
+              Expanded(
+                child: GridView.builder(
+                  controller: scrollController,
+                  padding: const EdgeInsets.only(top: 8.0, bottom: 16.0),
+                  itemCount: items.length,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: responsiveGridColumns(
+                      context,
+                      mobile: 2,
+                      desktop: 3,
+                      wideDesktop: 4,
+                    ),
+                    crossAxisSpacing: 12.0,
+                    mainAxisSpacing: 12.0,
+                    childAspectRatio: 6 / 8,
+                  ),
+                  itemBuilder: (_, index) {
+                    final item = items[index];
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(16.0),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        _openHomeCategoryDetail(context, item);
+                      },
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(16.0),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.04),
+                              blurRadius: 8,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(16.0),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              _buildAdminImage(
+                                item.imageUrl,
+                                width: double.infinity,
+                                height: double.infinity,
+                                fit: BoxFit.contain,
+                              ),
+                              if (isLocked)
+                                const Positioned(
+                                  top: 8,
+                                  right: 8,
+                                  child: VipLockBadge(compact: true),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSingleLineCategorySection(
+    BuildContext context, {
+    required String sectionKeyId,
+    required String title,
+    required Color accentColor,
+    required List<_HomeCategoryItemData> items,
+    required bool isLocked,
+  }) {
+    if (items.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    const int minPerLine = 4;
+    const double maxCircleSize = 72.0;
+    const double minSpacing = 10.0;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16.0),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxWidth = constraints.maxWidth.isFinite
+              ? constraints.maxWidth
+              : MediaQuery.sizeOf(context).width - 32.0;
+          final rawFit =
+              ((maxWidth + minSpacing) / (maxCircleSize + minSpacing)).floor();
+          final slotTarget = rawFit < minPerLine ? minPerLine : rawFit;
+          final fitCount = slotTarget.clamp(1, items.length);
+          final double circleSize = slotTarget > rawFit
+              ? ((maxWidth - (minPerLine - 1) * minSpacing) / minPerLine)
+                  .clamp(52.0, maxCircleSize)
+              : maxCircleSize;
+          final hasMore = items.length > fitCount;
+          final visibleItems = items.take(fitCount).toList(growable: false);
+          final fillWidth =
+              slotTarget > 1 && visibleItems.length == slotTarget;
+
+          return Column(
+            key: Key('category_section_$sectionKeyId'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 4.0,
+                    height: 17.0,
+                    decoration: BoxDecoration(
+                      color: accentColor,
+                      borderRadius: BorderRadius.circular(2.0),
+                    ),
+                  ),
+                  const SizedBox(width: 8.0),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16.0,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textNavy,
+                      ),
+                    ),
+                  ),
+                  if (hasMore)
+                    GestureDetector(
+                      key: Key('view_more_$sectionKeyId'),
+                      onTap: () => _showCategoryItemsSheet(
+                        context,
+                        title: title,
+                        accentColor: accentColor,
+                        items: items,
+                        isLocked: isLocked,
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'View More',
+                            style: TextStyle(
+                              fontSize: 13.0,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF6D28D9),
+                            ),
+                          ),
+                          SizedBox(width: 2.0),
+                          Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 13.0,
+                            color: Color(0xFF6D28D9),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12.0),
+              Row(
+                mainAxisAlignment: fillWidth
+                    ? MainAxisAlignment.spaceBetween
+                    : MainAxisAlignment.start,
+                children: [
+                  for (var i = 0; i < visibleItems.length; i++) ...[
+                    if (!fillWidth && i > 0) const SizedBox(width: minSpacing),
+                    _buildPosterSquareTile(
+                      imageUrl: visibleItems[i].imageUrl,
+                      isLocked: isLocked,
+                      tileSize: circleSize,
+                      tileWidth: circleSize,
+                      onTap: () =>
+                          _openHomeCategoryDetail(context, visibleItems[i]),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  List<_HomeCategoryItemData> _buildHomeCategoryItems({
+    required String title,
+    required List<FestivalPosterTemplate> templates,
+    required bool isLocked,
+    String? subCategoryId,
+    String? greetingId,
+  }) {
+    final isGreeting = greetingId != null && greetingId.isNotEmpty;
+    final festivalBaseId = isGreeting
+        ? 'greeting_$greetingId'
+        : 'custom_subcat_${(subCategoryId != null && subCategoryId.isNotEmpty) ? subCategoryId : title.hashCode}';
+
+    return [
+      for (var index = 0; index < templates.length; index++)
+        () {
+          final selected = templates[index];
+          final orderedTemplates = <FestivalPosterTemplate>[
+            selected,
+            for (var i = 0; i < templates.length; i++)
+              if (i != index) templates[i],
+          ];
+          final festival = FestivalItem(
+            id: festivalBaseId,
+            name: title,
+            nameGu: title,
+            nameHi: title,
+            dateDisplay: isGreeting ? 'Greeting' : '',
+            category: isGreeting ? 'greetings' : 'custom',
+            categoryName: title,
+            imageAsset: selected.imageAsset,
+            isEditable: true,
+            greetingId: isGreeting ? greetingId : null,
+            recommendedFrameId: selected.recommendedFrameId,
+            isLocked: isLocked,
+            templateCount: orderedTemplates.length,
+            posterTemplates: orderedTemplates,
+          );
+          return _HomeCategoryItemData(
+            imageUrl: selected.imageAsset,
+            routeArguments: {
+              'title': title,
+              'imageAsset': selected.imageAsset,
+              'isEditable': true,
+              'autoOpenFirstTemplate': true,
+              'festival': festival,
+              if (subCategoryId != null && subCategoryId.isNotEmpty)
+                'subCategoryId': subCategoryId,
+              if (isGreeting) 'greetingId': greetingId,
+              if (selected.imageId != null && selected.imageId!.isNotEmpty)
+                'imageId': selected.imageId,
+              if (selected.recommendedFrameId != null &&
+                  selected.recommendedFrameId!.isNotEmpty)
+                'recommendedFrameId': selected.recommendedFrameId,
+              if (selected.regions != null) 'regions': selected.regions,
+              if (selected.photoRegion != null)
+                'photoRegion': selected.photoRegion,
+            },
+          );
+        }(),
+    ];
   }
 
   Widget _buildSubcategorySections(BuildContext context) {
@@ -1374,84 +1790,89 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (final section in _homeSubcategorySections) ...[
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0),
-            child: Row(
-              children: [
-                Container(
-                  width: 4.0,
-                  height: 17.0,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF7C3AED),
-                    borderRadius: BorderRadius.circular(2.0),
-                  ),
-                ),
-                const SizedBox(width: 8.0),
-                Expanded(
-                  child: Text(
-                    section.title,
-                    style: const TextStyle(
-                      fontSize: 16.0,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textNavy,
-                    ),
-                  ),
-                ),
+          _buildSingleLineCategorySection(
+            context,
+            sectionKeyId:
+                section.id.isNotEmpty ? section.id : section.title,
+            title: section.title,
+            accentColor: const Color(0xFF7C3AED),
+            isLocked: section.isLocked,
+            items: _buildHomeCategoryItems(
+              title: section.title,
+              isLocked: section.isLocked,
+              subCategoryId: section.id,
+              templates: [
+                for (var index = 0; index < section.imageUrls.length; index++)
+                  () {
+                    final imgUrl = section.imageUrls[index];
+                    final imgMeta = index < section.images.length
+                        ? section.images[index]
+                        : null;
+                    final imageId = imgMeta?.imageId ?? '';
+                    final subPrefix = section.id.isNotEmpty
+                        ? section.id
+                        : section.title.hashCode.toString();
+                    return FestivalPosterTemplate(
+                      id: imageId.isNotEmpty
+                          ? 'subcat_${subPrefix}_$imageId'
+                          : 'subcat_${subPrefix}_$index',
+                      title: section.title,
+                      imageAsset: imgUrl,
+                      regions: imgMeta?.regions,
+                      photoRegion: imgMeta?.photoRegion,
+                      imageId: imageId.isNotEmpty ? imageId : null,
+                      recommendedFrameId: imgMeta?.recommendedFrameId,
+                      isEditable: true,
+                    );
+                  }(),
               ],
             ),
           ),
-          const SizedBox(height: 12.0),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0),
-            child: GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: section.imageUrls.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                crossAxisSpacing: 12.0,
-                mainAxisSpacing: 12.0,
-                childAspectRatio: 0.95,
-              ),
-              itemBuilder: (context, index) {
-                final imgUrl = section.imageUrls[index];
-                return InkWell(
-                  borderRadius: BorderRadius.circular(16.0),
-                  onTap: () {
-                    Navigator.of(context).pushNamed(
-                      AppRoutes.festivalDetail,
-                      arguments: {
-                        'title': section.title,
-                        'imageAsset': imgUrl,
-                        'isEditable': true,
-                      },
+          const SizedBox(height: 18.0),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildHomeGreetingSections(BuildContext context) {
+    if (_homeGreetings.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final greeting in _homeGreetings) ...[
+          _buildSingleLineCategorySection(
+            context,
+            sectionKeyId:
+                greeting.id.isNotEmpty ? greeting.id : greeting.title,
+            title: greeting.title,
+            accentColor: const Color(0xFFDB2777),
+            isLocked: greeting.isLocked,
+            items: _buildHomeCategoryItems(
+              title: greeting.title,
+              isLocked: greeting.isLocked,
+              greetingId: greeting.id,
+              templates: [
+                for (var index = 0; index < greeting.cards.length; index++)
+                  () {
+                    final card = greeting.cards[index];
+                    return FestivalPosterTemplate(
+                      id: card.imageId.isNotEmpty
+                          ? 'greeting_${greeting.id}_${card.imageId}'
+                          : 'greeting_${greeting.id}_$index',
+                      title: greeting.title,
+                      imageAsset: card.imageUrl,
+                      regions: card.regions,
+                      photoRegion: card.photoRegion,
+                      greetingId: greeting.id,
+                      imageId: card.imageId.isNotEmpty ? card.imageId : null,
+                      recommendedFrameId: card.recommendedFrameId,
+                      isEditable: true,
                     );
-                  },
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(16.0),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.04),
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(16.0),
-                      child: _buildAdminImage(
-                        imgUrl,
-                        width: double.infinity,
-                        height: double.infinity,
-                        fit: BoxFit.contain,
-                      ),
-                    ),
-                  ),
-                );
-              },
+                  }(),
+              ],
             ),
           ),
           const SizedBox(height: 18.0),
@@ -1467,13 +1888,19 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
     double? width,
     double? height,
     BoxFit fit = BoxFit.cover,
+    int? cacheWidth,
   }) {
+    final effectiveCacheWidth = cacheWidth ??
+        ((width != null && width.isFinite && width > 0)
+            ? (width * 2).round().clamp(120, 480)
+            : null);
     final isNetwork = src.startsWith('http://') || src.startsWith('https://');
     if (isNetwork) {
       return Image.network(
         src,
         width: width,
         height: height,
+        cacheWidth: effectiveCacheWidth,
         fit: fit,
         errorBuilder: (ctx, err, stack) => Container(
           width: width,
@@ -1490,15 +1917,17 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
         src,
         width: width,
         height: height,
+        cacheWidth: effectiveCacheWidth,
         fit: fit,
       );
     }
-    // Relative path — resolve via admin base URL
+    // Relative path â€” resolve via admin base URL
     final resolved = AppConfigService.instance.resolveMediaUrl(src);
     return Image.network(
       resolved,
       width: width,
       height: height,
+      cacheWidth: effectiveCacheWidth,
       fit: fit,
       errorBuilder: (ctx, err, stack) => Container(
         width: width,
@@ -1513,17 +1942,65 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
 
   // --- Bottom Navigation Bar ---
 
+  void _onHeroSlideTapped(Map<String, String> slider) {
+    final festivalId = slider['festivalId']?.trim() ?? '';
+    if (festivalId.isEmpty) return;
+
+    FestivalItem? matched;
+    for (final f in _adminFestivals) {
+      if (f.id == festivalId) {
+        matched = f;
+        break;
+      }
+    }
+    matched ??= _festivalService
+        .getUpcomingFestivals()
+        .where((f) => f.id == festivalId)
+        .firstOrNull;
+
+    if (matched != null) {
+      _openFestivalItem(matched);
+      return;
+    }
+
+    Navigator.of(context).pushNamed(
+      AppRoutes.festivalDetail,
+      arguments: {
+        'festivalId': festivalId,
+        'title': slider['title'] ?? 'Festival',
+        'imageAsset': slider['imageUrl'] ?? '',
+        'isEditable': slider['isEditable'] == 'true',
+      },
+    );
+  }
+
   Widget _buildHeroSection() {
     if (_heroSliders.isEmpty) {
       return const SizedBox.shrink();
     }
 
+    final isDesktop = isDesktopViewport(context);
+    final heroMaxWidth = isDesktop ? 640.0 : double.infinity;
+    final heroHorizontalPad = isDesktop ? 16.0 : 12.0;
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final effectiveHeroWidth =
+        ((isDesktop && viewportWidth > 640.0 ? 640.0 : viewportWidth) -
+                (heroHorizontalPad * 2))
+            .clamp(240.0, 640.0);
+    final hasLandscapeHeroAd = _heroSliders.any((s) => s['isHeroAd'] == 'true');
+    final heroHeight = hasLandscapeHeroAd
+        ? (effectiveHeroWidth * 9.0 / 16.0 + 36.0).clamp(210.0, 350.0)
+        : (isDesktop ? 320.0 : 245.0);
+
     return Column(
       children: [
         const SizedBox(height: 6.0),
-        SizedBox(
-          height: 195.0,
-          child: PageView.builder(
+        Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: heroMaxWidth),
+            child: SizedBox(
+              height: heroHeight,
+              child: PageView.builder(
             controller: _heroPageController,
             itemCount: _heroSliders.length,
             onPageChanged: (index) {
@@ -1533,31 +2010,59 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
               final slider = _heroSliders[index];
               final imageUrl = slider['imageUrl'] ?? '';
               return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(22.0),
-                    color: const Color(0xFFF1F5F9),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.08),
-                        blurRadius: 14,
-                        offset: const Offset(0, 5),
-                      ),
-                    ],
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Image.network(
-                    imageUrl,
-                    width: double.infinity,
-                    height: double.infinity,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                padding: EdgeInsets.symmetric(horizontal: heroHorizontalPad),
+                child: GestureDetector(
+                  onTap: () => _onHeroSlideTapped(slider),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(22.0),
+                      color: const Color(0xFFF1F5F9),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.08),
+                          blurRadius: 14,
+                          offset: const Offset(0, 5),
+                        ),
+                      ],
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ImageFiltered(
+                          imageFilter: ui.ImageFilter.blur(
+                            sigmaX: 16.0,
+                            sigmaY: 16.0,
+                          ),
+                          child: Image.network(
+                            imageUrl,
+                            width: double.infinity,
+                            height: double.infinity,
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                          ),
+                        ),
+                        Container(
+                          color: Colors.black.withValues(alpha: 0.08),
+                        ),
+                        Image.network(
+                          imageUrl,
+                          width: double.infinity,
+                          height: double.infinity,
+                          fit: BoxFit.contain,
+                          gaplessPlayback: true,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               );
             },
           ),
+        ),
+        ),
         ),
         if (_heroSliders.length > 1) ...[
           const SizedBox(height: 10.0),
@@ -1614,8 +2119,8 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
           Expanded(
             child: _buildNavItem(
               index: 2,
-              label: strings.navTemplates,
-              icon: Icons.grid_view_rounded,
+              label: 'Buy Frames',
+              icon: Icons.shopping_bag_outlined,
             ),
           ),
           Expanded(
@@ -1676,6 +2181,480 @@ class _FestivalsScreenState extends State<FestivalsScreen> {
                   color: color,
                 ),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// Buy Frames Bottom Sheet
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+String _normalizeFramePriceValue(String rawPrice) {
+  return rawPrice
+      .trim()
+      .replaceAll('â‚¹', '')
+      .replaceFirst(RegExp(r'^[\u20B9\s]+'), '')
+      .trim();
+}
+
+@visibleForTesting
+String buildBuyFrameOrderMessage({
+  required String template,
+  required Map<String, dynamic> item,
+  String? uniqueId,
+}) {
+  final uid = uniqueId?.trim() ?? '';
+  final title = (item['title']?.toString() ?? '').trim();
+  final price = _normalizeFramePriceValue(item['price']?.toString() ?? '');
+  final frameId = (item['_id'] ?? item['id'] ?? '').toString().trim();
+
+  final formatted = template
+      .replaceAll('â‚¹', '\u20B9')
+      .replaceAll('{{frameTitle}}', title.isNotEmpty ? title : 'Custom Frame')
+      .replaceAll('{{frameId}}', frameId)
+      .replaceAll('{{price}}', price)
+      .replaceAll('{{uniqueId}}', uid.isNotEmpty ? uid : 'N/A')
+      // Never leak raw downloadable frame image URLs in WhatsApp order text.
+      .replaceAll('{{imageUrl}}', '');
+
+  return formatted
+      .replaceAll(RegExp(r'[ \t]{2,}'), ' ')
+      .replaceAll(RegExp(r'\s+([.,!?)])'), r'$1')
+      .trim();
+}
+
+@visibleForTesting
+Widget buildBuyFramesSheetForTest({
+  dynamic currentUser,
+  Map<String, dynamic>? initialFrameStore,
+}) {
+  return _BuyFramesSheet(
+    currentUser: currentUser,
+    initialFrameStore: initialFrameStore,
+  );
+}
+
+class _BuyFramesSheet extends StatefulWidget {
+  const _BuyFramesSheet({this.currentUser, this.initialFrameStore});
+  final dynamic currentUser; // UserProfile?
+  final Map<String, dynamic>? initialFrameStore;
+
+  @override
+  State<_BuyFramesSheet> createState() => _BuyFramesSheetState();
+}
+
+class _BuyFramesSheetState extends State<_BuyFramesSheet> {
+  bool _loading = true;
+  String _title = 'Buy Frames';
+  String _subtitle = 'Premium election & personal frames';
+  String _buyButtonLabel = 'Order on WhatsApp';
+  String _defaultOrderMessage =
+      'Hi! I want to order "{{frameTitle}}" (\u20B9{{price}}). My ID: #{{uniqueId}}';
+  String _whatsappDigits = '';
+  List<Map<String, dynamic>> _items = [];
+
+  @override
+  void initState() {
+    super.initState();
+    final initialStore = widget.initialFrameStore;
+    if (initialStore != null) {
+      _applyFrameStore(initialStore);
+      _loading = false;
+    } else {
+      _loadFrameStore();
+    }
+  }
+
+  Future<void> _loadFrameStore() async {
+    final config = AppConfigService.instance.config;
+    final fs = config.frameStore;
+    if (fs != null) {
+      _applyFrameStore(fs);
+    } else {
+      await AppConfigService.instance.refreshConfig();
+      final refreshed = AppConfigService.instance.config;
+      if (refreshed.frameStore != null) {
+        _applyFrameStore(refreshed.frameStore!);
+      } else {
+        try {
+          final base = AppConfigService.instance.serverBaseUrl
+              .replaceAll(RegExp(r'/+$'), '');
+          final res = await http
+              .get(Uri.parse('$base/api/app/frame-store'))
+              .timeout(const Duration(seconds: 10));
+          if (res.statusCode == 200) {
+            final decoded = jsonDecode(res.body);
+            if (decoded is Map<String, dynamic>) {
+              final data = decoded['data'] is Map<String, dynamic>
+                  ? decoded['data'] as Map<String, dynamic>
+                  : decoded;
+              final store = data['frameStore'] is Map<String, dynamic>
+                  ? data['frameStore'] as Map<String, dynamic>
+                  : data;
+              _applyFrameStore(store);
+            }
+          }
+        } catch (_) {}
+      }
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  void _applyFrameStore(Map<String, dynamic> fs) {
+    _title = fs['popupTitle']?.toString() ?? 'Buy Frames';
+    _subtitle = fs['popupSubtitle']?.toString() ?? 'Premium election & personal frames';
+    _buyButtonLabel = fs['buyButtonLabel']?.toString() ?? 'Order on WhatsApp';
+    _defaultOrderMessage = fs['defaultOrderMessage']?.toString() ?? _defaultOrderMessage;
+    _whatsappDigits = fs['whatsappDigits']?.toString() ??
+        AppConfigService.instance.config.whatsappDigits;
+    final rawItems = fs['activeItems'];
+    if (rawItems is List) {
+      _items = rawItems
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+  }
+
+  Future<void> _orderFrame(Map<String, dynamic> item) async {
+    final uid = await resolveSupportUniqueId(
+      (widget.currentUser as dynamic)?.uniqueId?.toString(),
+    );
+    final digits = (_whatsappDigits.isNotEmpty
+            ? _whatsappDigits
+            : AppConfigService.instance.config.whatsappDigits)
+        .replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) return;
+
+    final msg = buildBuyFrameOrderMessage(
+      template: _defaultOrderMessage,
+      item: item,
+      uniqueId: uid,
+    );
+    final encoded = Uri.encodeComponent(msg);
+
+    final waUri = Uri.parse('https://wa.me/$digits?text=$encoded');
+    if (await canLaunchUrl(waUri)) {
+      final launched =
+          await launchUrl(waUri, mode: LaunchMode.externalApplication);
+      if (launched) return;
+    }
+
+    final appUri = Uri.parse('whatsapp://send?phone=$digits&text=$encoded');
+    if (await canLaunchUrl(appUri)) {
+      await launchUrl(appUri, mode: LaunchMode.externalApplication);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DraggableScrollableSheet(
+      initialChildSize: 0.85,
+      maxChildSize: 0.95,
+      expand: false,
+      builder: (ctx, scrollCtrl) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          children: [
+            // Handle bar
+            const SizedBox(height: 10),
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFCBD5E1),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            // Header
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _title,
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF1E293B),
+                          ),
+                        ),
+                        Text(
+                          _subtitle,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 20),
+            // Content
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _items.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.shopping_bag_outlined,
+                                  size: 48, color: Color(0xFF94A3B8)),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'No frames available right now.',
+                                style: TextStyle(color: Color(0xFF64748B)),
+                              ),
+                              const SizedBox(height: 8),
+                              TextButton.icon(
+                                onPressed: () async {
+                                  final digits =
+                                      AppConfigService.instance.config.whatsappDigits;
+                                  if (digits.isNotEmpty) {
+                                    final uid = await resolveSupportUniqueId(
+                                      (widget.currentUser as dynamic)
+                                          ?.uniqueId
+                                          ?.toString(),
+                                    );
+                                    final msg =
+                                        'Hi! I want to enquire about personal frames. My ID: #$uid';
+                                    final uri = Uri.parse(
+                                        'https://wa.me/$digits?text=${Uri.encodeComponent(msg)}');
+                                    final ok = await canLaunchUrl(uri);
+                                    if (ok) {
+                                      await launchUrl(uri,
+                                          mode:
+                                              LaunchMode.externalApplication);
+                                    }
+                                  }
+                                },
+                                icon: const Icon(Icons.chat_rounded,
+                                    color: Color(0xFF25D366)),
+                                label: const Text('Ask on WhatsApp'),
+                              ),
+                            ],
+                          ),
+                        )
+                      : GridView.builder(
+                          controller: scrollCtrl,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 4),
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: responsiveGridColumns(
+                              ctx,
+                              mobile: 2,
+                              desktop: 3,
+                              wideDesktop: 4,
+                            ),
+                            crossAxisSpacing: 12,
+                            mainAxisSpacing: 12,
+                            childAspectRatio: 0.54,
+                          ),
+                          itemCount: _items.length,
+                          itemBuilder: (ctx, i) {
+                            final item = _items[i];
+                            final imgUrl =
+                                AppConfigService.instance.resolveMediaUrl(
+                              item['imageUrl']?.toString() ?? '',
+                            );
+                            final title = item['title']?.toString() ?? '';
+                            final rawPrice = item['price']?.toString() ?? '';
+                            final price = _normalizeFramePriceValue(rawPrice);
+                            final badge = item['badge']?.toString() ?? '';
+                            final desc = item['description']?.toString() ?? '';
+
+                            return Container(
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                    color: const Color(0xFFE2E8F0)),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.05),
+                                    blurRadius: 8,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  // Frame image (flexible height so card metadata never overflows)
+                                  Expanded(
+                                    child: ClipRRect(
+                                      borderRadius: const BorderRadius.vertical(
+                                          top: Radius.circular(16)),
+                                      child: Container(
+                                        color: const Color(0xFFF8FAFC),
+                                        child: imgUrl.isNotEmpty
+                                            ? Image.network(
+                                                imgUrl,
+                                                fit: BoxFit.contain,
+                                                cacheWidth: 320,
+                                                errorBuilder: (_, _, _) =>
+                                                    const Icon(
+                                                        Icons.image_outlined,
+                                                        size: 48,
+                                                        color:
+                                                            Color(0xFFCBD5E1)),
+                                              )
+                                            : const Icon(
+                                                Icons.image_outlined,
+                                                size: 48,
+                                                color: Color(0xFFCBD5E1)),
+                                      ),
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.all(10),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        if (badge.isNotEmpty)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFFEF3C7),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              badge,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.w700,
+                                                color: Color(0xFFD97706),
+                                              ),
+                                            ),
+                                          ),
+                                        if (badge.isNotEmpty)
+                                          const SizedBox(height: 4),
+                                        Text(
+                                          title,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF1E293B),
+                                          ),
+                                        ),
+                                        if (desc.isNotEmpty) ...[
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            desc,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              color: Color(0xFF64748B),
+                                            ),
+                                          ),
+                                        ],
+                                        const SizedBox(height: 6),
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                price.isNotEmpty
+                                                    ? '\u20B9$price'
+                                                    : 'Free',
+                                                maxLines: 1,
+                                                overflow:
+                                                    TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: Color(0xFF16A34A),
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Flexible(
+                                              flex: 2,
+                                              child: GestureDetector(
+                                                onTap: () => _orderFrame(item),
+                                                child: Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                          horizontal: 7,
+                                                          vertical: 5),
+                                                  decoration: BoxDecoration(
+                                                    color: const Color(
+                                                        0xFF25D366),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            20),
+                                                  ),
+                                                  child: Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      const Icon(
+                                                          Icons.chat_rounded,
+                                                          color: Colors.white,
+                                                          size: 12),
+                                                      const SizedBox(width: 3),
+                                                      Flexible(
+                                                        child: Text(
+                                                          _buyButtonLabel,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style:
+                                                              const TextStyle(
+                                                            fontSize: 9,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            color: Colors.white,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
             ),
           ],
         ),
