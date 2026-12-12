@@ -1,21 +1,31 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:panchayat_post/core/constants/app_assets.dart';
+import 'package:panchayat_post/core/widgets/panchayat_bottom_nav.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/core/constants/app_colors.dart';
 import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
+import 'package:panchayat_post/core/services/app_config_service.dart';
 import 'package:panchayat_post/core/services/background_remover_service.dart';
+import 'package:panchayat_post/core/services/session_service.dart';
 import 'package:panchayat_post/features/auth/data/auth_service.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_profile.dart';
+import 'package:panchayat_post/features/editor/data/services/my_designs_archive_service.dart';
 import 'package:panchayat_post/features/editor/data/services/poster_export_service.dart';
-import 'package:panchayat_post/features/editor/domain/models/poster_template_project.dart';
 import 'package:panchayat_post/features/festivals/data/services/festival_service.dart';
 import 'package:panchayat_post/features/festivals/domain/models/festival_item.dart';
+import 'package:panchayat_post/features/festivals/presentation/screens/festival_video_editor_screen.dart';
 import 'package:panchayat_post/features/editor/presentation/widgets/poster_frame_overlay.dart';
+import 'package:panchayat_post/features/subscription/data/subscription_service.dart';
+import 'package:panchayat_post/features/subscription/presentation/widgets/subscription_badges.dart';
 
 /// Screen 11: Festival Details & Poster Collection
 ///
@@ -30,12 +40,16 @@ class FestivalDetailScreen extends StatefulWidget {
     this.festivalService,
     this.authService,
     this.posterExportService,
+    this.imageEditorClient,
+    this.authTokenProvider,
   });
 
   final FestivalItem? festival;
   final FestivalService? festivalService;
   final AuthService? authService;
   final PosterExportService? posterExportService;
+  final http.Client? imageEditorClient;
+  final Future<String?> Function()? authTokenProvider;
 
   @override
   State<FestivalDetailScreen> createState() => _FestivalDetailScreenState();
@@ -47,14 +61,33 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
   late final PosterExportService _posterExportService;
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _posterGridKey = GlobalKey();
-  final GlobalKey _posterPreviewKey = GlobalKey();
 
   UserProfile? _currentUser;
   late FestivalItem _currentFestival;
   String? _selectedStyleFilter;
-  String? _customPhotoUrl;
+  final Map<String, String> _greetingPhotosByTemplate = {};
+  final Map<String, String> _greetingOriginalPhotosByTemplate = {};
+  final Map<String, String> _greetingCutoutPhotosByTemplate = {};
+  final Map<String, Map<String, dynamic>> _greetingTemplateDetails = {};
+  final ValueNotifier<int> _dataRevision = ValueNotifier<int>(0);
+  bool _didLoadFrames = false;
+  bool _didLoadHeroFestival = false;
+  bool _autoOpenFirstTemplate = false;
+  bool _didAutoOpen = false;
+  String? _subCategoryId;
+  String? _customcategoryId;
+  String? _categoryId;
+  String? _initialImageEditorLookupKey;
 
-  Future<void> _pickUserPhoto(
+  String _templateLookupKey(FestivalPosterTemplate? template) {
+    if (template == null) return '';
+    final imageId = template.imageId?.trim() ?? '';
+    if (imageId.isNotEmpty) return 'id:$imageId';
+    return 'path:${_normalizeGreetingPath(template.imageAsset)}';
+  }
+
+  Future<void> _pickGreetingRecipientPhoto(
+    String greetingPhotoKey,
     void Function(void Function()) setSheetState,
   ) async {
     showModalBottomSheet(
@@ -82,7 +115,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                 ),
               ),
               const Text(
-                'તમારો ફોટો પસંદ કરો (Add Your Photo)',
+                "Add Person's Photo",
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 16.0,
@@ -109,7 +142,11 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                 ),
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  _executePhotoPick(ImageSource.camera, setSheetState);
+                  _executePhotoPick(
+                    ImageSource.camera,
+                    greetingPhotoKey,
+                    setSheetState,
+                  );
                 },
               ),
               ListTile(
@@ -130,11 +167,14 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                 ),
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  _executePhotoPick(ImageSource.gallery, setSheetState);
+                  _executePhotoPick(
+                    ImageSource.gallery,
+                    greetingPhotoKey,
+                    setSheetState,
+                  );
                 },
               ),
-              if (_customPhotoUrl != null ||
-                  _currentUser?.profilePhotoUrl?.isNotEmpty == true) ...[
+              if (_greetingPhotosByTemplate.containsKey(greetingPhotoKey)) ...[
                 ListTile(
                   leading: Container(
                     padding: const EdgeInsets.all(8),
@@ -157,12 +197,14 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                   ),
                   onTap: () {
                     Navigator.of(ctx).pop();
-                    setSheetState(() {
-                      _customPhotoUrl = '';
-                    });
                     setState(() {
-                      _customPhotoUrl = '';
+                      _greetingPhotosByTemplate.remove(greetingPhotoKey);
+                      _greetingOriginalPhotosByTemplate.remove(
+                        greetingPhotoKey,
+                      );
+                      _greetingCutoutPhotosByTemplate.remove(greetingPhotoKey);
                     });
+                    setSheetState(() {});
                   },
                 ),
               ],
@@ -174,9 +216,10 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
   }
 
   Future<void> _executePhotoPick(
-    ImageSource source, [
-    void Function(void Function())? setSheetState,
-  ]) async {
+    ImageSource source,
+    String greetingPhotoKey,
+    void Function(void Function()) setSheetState,
+  ) async {
     try {
       final picker = ImagePicker();
       final picked = await picker.pickImage(
@@ -188,66 +231,62 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
       if (picked == null) return;
 
       final bytes = await picked.readAsBytes();
+      final mimeType = switch (picked.name.toLowerCase().split('.').last) {
+        'png' => 'image/png',
+        'webp' => 'image/webp',
+        _ => 'image/jpeg',
+      };
+      final originalDataUrl = 'data:$mimeType;base64,${base64Encode(bytes)}';
+      _greetingCutoutPhotosByTemplate.remove(greetingPhotoKey);
       if (!mounted) return;
-
-      final messenger = ScaffoldMessenger.of(context);
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Removing the background on your device...'),
-          duration: Duration(minutes: 1),
+      final removeBackground = await showModalBottomSheet<bool>(
+        context: context,
+        backgroundColor: Colors.white,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20.0)),
         ),
-      );
-
-      Uint8List cutoutBytes;
-      try {
-        cutoutBytes = await BackgroundRemoverService.instance
-            .removeBackgroundFromBytes(bytes);
-      } catch (error) {
-        debugPrint('[FestivalDetail] Photo background removal failed: $error');
-        if (!mounted) return;
-        messenger.hideCurrentSnackBar();
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              error is UnsupportedError
-                  ? 'Automatic background removal is available on Android and iOS. You can still add the original photo.'
-                  : 'Could not remove the background. You can still add the original photo.',
-            ),
-            duration: const Duration(seconds: 8),
-            action: SnackBarAction(
-              label: 'Use original',
-              onPressed: () {
-                _applyPhotoToFrame(
-                  bytes,
-                  fileName: picked.name,
-                  backgroundRemoved: false,
-                  setSheetState: setSheetState,
-                );
-              },
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.auto_fix_high_rounded),
+                  title: const Text('Remove Background'),
+                  onTap: () => Navigator.of(ctx).pop(true),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.image_outlined),
+                  title: const Text('Without Background Remove (Original)'),
+                  onTap: () => Navigator.of(ctx).pop(false),
+                ),
+              ],
             ),
           ),
-        );
-        return;
-      }
-
-      if (!mounted) return;
-      messenger.hideCurrentSnackBar();
-      final fileExtension = picked.name.lastIndexOf('.');
-      final fileStem = fileExtension > 0
-          ? picked.name.substring(0, fileExtension)
-          : 'frame-photo';
-      await _applyPhotoToFrame(
-        cutoutBytes,
-        fileName: '${fileStem}_cutout.png',
-        backgroundRemoved: true,
-        setSheetState: setSheetState,
+        ),
       );
+      if (removeBackground == null || !mounted) return;
+
+      var selectedUrl = originalDataUrl;
+      if (removeBackground) {
+        final photoUrls = await _removeGreetingBackground(picked, bytes);
+        selectedUrl = photoUrls['cutoutUrl']!;
+        _greetingOriginalPhotosByTemplate[greetingPhotoKey] =
+            photoUrls['originalUrl'] ?? originalDataUrl;
+        _greetingCutoutPhotosByTemplate[greetingPhotoKey] = selectedUrl;
+      } else {
+        _greetingOriginalPhotosByTemplate[greetingPhotoKey] = originalDataUrl;
+      }
+      setState(() {
+        _greetingPhotosByTemplate[greetingPhotoKey] = selectedUrl;
+      });
+      setSheetState(() {});
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('⚠️ ફોટો પસંદ કરવામાં ભૂલ: $e'),
+            content: Text('⚠️ ફોટો પ્રક્રિયા કરવામાં ભૂલ: $e'),
             backgroundColor: const Color(0xFFDC2626),
           ),
         );
@@ -255,71 +294,83 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
     }
   }
 
-  Future<void> _applyPhotoToFrame(
-    Uint8List bytes, {
-    required String fileName,
-    required bool backgroundRemoved,
-    void Function(void Function())? setSheetState,
-  }) async {
-    if (!mounted) return;
-
-    final mimeType = fileName.toLowerCase().endsWith('.png')
-        ? 'image/png'
-        : fileName.toLowerCase().endsWith('.webp')
-        ? 'image/webp'
-        : 'image/jpeg';
-    final dataUrl = 'data:$mimeType;base64,${base64Encode(bytes)}';
-
-    setState(() {
-      _customPhotoUrl = dataUrl;
-    });
-    setSheetState?.call(() {});
-
-    if (_currentUser != null) {
-      try {
-        final savedUrl = await _authService.saveProfilePhoto(
-          userId: _currentUser!.userId,
-          imageBytes: bytes,
-          fileName: fileName,
-        );
-        final updated = await _authService.updateUserProfile(
-          userId: _currentUser!.userId,
-          profilePhotoUrl: savedUrl,
-        );
-        if (mounted) {
-          setState(() {
-            _currentUser = updated;
-          });
-          setSheetState?.call(() {});
-        }
-      } catch (error) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Photo added to the frame, but could not be saved to your profile: $error',
-              ),
-              backgroundColor: const Color(0xFFB45309),
-            ),
-          );
-        }
-        return;
+  Future<Map<String, String>> _removeGreetingBackground(
+    XFile picked,
+    Uint8List bytes,
+  ) async {
+    try {
+      return await _uploadGreetingPhotoCutout(picked, bytes);
+    } catch (apiError) {
+      final localResult = await BackgroundRemoverService.instance
+          .removeBackgroundOrFallback(originalBytes: bytes);
+      if (localResult.removedBackground) {
+        return {
+          'cutoutUrl':
+              'data:image/png;base64,${base64Encode(localResult.bytes)}',
+        };
       }
-    }
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            backgroundRemoved
-                ? '✅ Photo background removed and added to the frame.'
-                : '✅ Original photo added to the frame.',
-          ),
-          backgroundColor: Color(0xFF15803D),
-          duration: Duration(seconds: 2),
-        ),
+      throw StateError(
+        'Background removal failed on the server and on this device: $apiError',
       );
     }
+  }
+
+  Future<Map<String, String>> _uploadGreetingPhotoCutout(
+    XFile picked,
+    Uint8List bytes,
+  ) async {
+    final token =
+        (await widget.authTokenProvider?.call() ??
+                await SessionService().getAuthToken())
+            ?.replaceFirst(RegExp(r'^Bearer\s+', caseSensitive: false), '')
+            .trim();
+    final request =
+        http.MultipartRequest(
+            'POST',
+            Uri.parse(
+              '${AppConfigService.instance.serverBaseUrl}/api/user/photo-cutout',
+            ),
+          )
+          ..files.add(
+            http.MultipartFile.fromBytes('photo', bytes, filename: picked.name),
+          );
+    if (token != null && token.isNotEmpty && !token.startsWith('session_')) {
+      request.headers['Authorization'] = 'Bearer $token';
+    }
+
+    final streamedResponse =
+        await (widget.imageEditorClient == null
+                ? request.send()
+                : widget.imageEditorClient!.send(request))
+            .timeout(const Duration(seconds: 45));
+    final response = await http.Response.fromStream(streamedResponse);
+    final decoded = jsonDecode(response.body);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError(
+        decoded is Map
+            ? (decoded['message']?.toString() ??
+                  'Background removal failed (${response.statusCode}).')
+            : 'Background removal failed (${response.statusCode}).',
+      );
+    }
+    if (decoded is! Map) {
+      throw const FormatException('Invalid background removal response.');
+    }
+    final data = decoded['data'] is Map
+        ? Map<String, dynamic>.from(decoded['data'] as Map)
+        : Map<String, dynamic>.from(decoded);
+    final cutoutUrl = (data['cutoutUrl'] ?? '').toString().trim();
+    if (cutoutUrl.isEmpty) {
+      throw const FormatException(
+        'Background removal response did not include cutoutUrl.',
+      );
+    }
+    final originalUrl = (data['originalUrl'] ?? '').toString().trim();
+    return {
+      'cutoutUrl': AppConfigService.instance.resolveMediaUrl(cutoutUrl),
+      if (originalUrl.isNotEmpty)
+        'originalUrl': AppConfigService.instance.resolveMediaUrl(originalUrl),
+    };
   }
 
   @override
@@ -331,12 +382,404 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
     _currentFestival =
         widget.festival ?? _festivalService.getFeaturedFestival();
     _loadUserProfile();
-    _loadFrames();
+  }
+
+  Future<void> _loadFestivalById(String festivalId) async {
+    try {
+      final festivals = await _festivalService.fetchAdminFestivals();
+      final match = festivals.where((f) => f.id == festivalId).firstOrNull;
+      if (match != null && mounted) {
+        setState(() {
+          _currentFestival = match;
+        });
+        _loadFrames();
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadFrames() async {
-    await PosterFrames.loadAdminFrames();
+    final firstTemplate = _currentFestival.posterTemplates.isNotEmpty
+        ? _currentFestival.posterTemplates.first
+        : null;
+    _initialImageEditorLookupKey = _templateLookupKey(firstTemplate);
+    final greetingId = _currentFestival.greetingId ?? firstTemplate?.greetingId;
+    final isGreeting =
+        _currentFestival.category.toLowerCase() == 'greetings' ||
+        _currentFestival.id.startsWith('greeting_') ||
+        greetingId != null;
+    if (isGreeting && (greetingId == null || greetingId.trim().isEmpty)) {
+      debugPrint(
+        'Greeting image-editor lookup skipped because greetingId is missing.',
+      );
+    }
+    final imageEditorData = isGreeting
+        ? (greetingId != null && greetingId.trim().isNotEmpty
+              ? await PosterFrames.fetchImageEditorFrames(
+                  greetingId: greetingId,
+                  imageId: firstTemplate?.imageId,
+                  imagePath: firstTemplate?.imageAsset,
+                  httpClient: widget.imageEditorClient,
+                  authTokenProvider: widget.authTokenProvider,
+                )
+              : null)
+        : await PosterFrames.fetchImageEditorFrames(
+            festivalId:
+                _currentFestival.id.isNotEmpty &&
+                    _currentFestival.id != 'empty_featured' &&
+                    !_currentFestival.id.startsWith('custom_') &&
+                    !_currentFestival.id.startsWith('subcat_')
+                ? _currentFestival.id
+                : null,
+            categoryId: (_categoryId != null && _categoryId!.isNotEmpty)
+                ? _categoryId
+                : null,
+            subCategoryId:
+                (_subCategoryId != null && _subCategoryId!.isNotEmpty)
+                ? _subCategoryId
+                : null,
+            customcategoryId:
+                (_customcategoryId != null && _customcategoryId!.isNotEmpty)
+                ? _customcategoryId
+                : null,
+            imageId: firstTemplate?.imageId,
+            imagePath: firstTemplate?.imageAsset,
+            httpClient: widget.imageEditorClient,
+            authTokenProvider: widget.authTokenProvider,
+          );
+
+    if (imageEditorData != null) {
+      _cacheGreetingTemplateDetails(
+        imageEditorData,
+        fallbackImageId: firstTemplate?.imageId,
+        fallbackPath: firstTemplate?.imageAsset,
+        fallbackGreetingId: greetingId,
+      );
+    } else {
+      await PosterFrames.loadAdminFrames();
+    }
+    _dataRevision.value++;
     if (mounted) setState(() {});
+  }
+
+  void _cacheGreetingTemplateDetails(
+    Map<String, dynamic> details, {
+    String? fallbackImageId,
+    String? fallbackPath,
+    String? fallbackGreetingId,
+  }) {
+    final rawImageId =
+        (details['_id'] ?? details['imageId'] ?? details['id'] ?? '')
+            .toString()
+            .trim();
+    final imageId = rawImageId.isNotEmpty
+        ? rawImageId
+        : (fallbackImageId?.trim() ?? '');
+    final rawPath =
+        (details['path'] ?? details['image'] ?? details['url'] ?? '')
+            .toString()
+            .trim();
+    final path = rawPath.isNotEmpty ? rawPath : (fallbackPath?.trim() ?? '');
+    final rawGreetingId = (details['greetingId'] ?? fallbackGreetingId ?? '')
+        .toString()
+        .trim();
+    if (imageId.isNotEmpty) {
+      _greetingTemplateDetails['id:$imageId'] = details;
+    }
+    if (path.isNotEmpty) {
+      _greetingTemplateDetails['path:${_normalizeGreetingPath(path)}'] =
+          details;
+    }
+    if (rawGreetingId.isNotEmpty) {
+      _greetingTemplateDetails['greeting:$rawGreetingId'] = details;
+    }
+  }
+
+  String _normalizeGreetingPath(String path) {
+    final uri = Uri.tryParse(path.trim());
+    return (uri?.path ?? path.trim()).replaceFirst(RegExp(r'^/+'), '');
+  }
+
+  Map<String, dynamic>? _cachedGreetingTemplateDetails(
+    FestivalPosterTemplate? template,
+  ) {
+    if (template == null) return null;
+    final imageId = template.imageId?.trim() ?? '';
+    if (imageId.isNotEmpty) {
+      final byId = _greetingTemplateDetails['id:$imageId'];
+      if (byId != null) return byId;
+    }
+    final byPath =
+        _greetingTemplateDetails['path:${_normalizeGreetingPath(template.imageAsset)}'];
+    if (byPath != null) return byPath;
+    final gId =
+        (template.greetingId ?? _currentFestival.greetingId)?.trim() ?? '';
+    if (gId.isNotEmpty) {
+      return _greetingTemplateDetails['greeting:$gId'];
+    }
+    return null;
+  }
+
+  static List<dynamic> _decodeDynamicRegionList(dynamic raw) {
+    if (raw is List) return List<dynamic>.from(raw);
+    if (raw is String && raw.trim().startsWith('[')) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) return List<dynamic>.from(decoded);
+      } catch (_) {}
+    }
+    return const [];
+  }
+
+  static Map<String, dynamic>? _decodeDynamicRegionMap(dynamic raw) {
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    if (raw is String && raw.trim().startsWith('{')) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  static bool _hasAnyTemplateRegionData(Map<String, dynamic>? details) {
+    if (details == null) return false;
+    if (_decodeDynamicRegionList(details['regions']).isNotEmpty) return true;
+    if (_decodeDynamicRegionMap(details['photoRegion'])?.isNotEmpty == true) {
+      return true;
+    }
+    for (final nestedKey in const ['template', 'greeting', 'image', 'data']) {
+      final nested = details[nestedKey];
+      if (nested is Map &&
+          _hasAnyTemplateRegionData(Map<String, dynamic>.from(nested))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static double? _readImageDimension(
+    Map<String, dynamic>? details,
+    String dimensionKey,
+    String fallbackKey,
+  ) {
+    if (details == null) return null;
+    final value = details[dimensionKey] ?? details[fallbackKey];
+    if (value is num && value.isFinite && value > 0) return value.toDouble();
+    final parsed = double.tryParse(value?.toString().trim() ?? '');
+    if (parsed != null && parsed.isFinite && parsed > 0) return parsed;
+    for (final nestedKey in const ['template', 'greeting', 'image', 'data']) {
+      final nested = details[nestedKey];
+      if (nested is Map) {
+        final nestedValue = _readImageDimension(
+          Map<String, dynamic>.from(nested),
+          dimensionKey,
+          fallbackKey,
+        );
+        if (nestedValue != null) return nestedValue;
+      }
+    }
+    return null;
+  }
+
+  List<dynamic> _mergeGreetingRegions(
+    FestivalPosterTemplate? template,
+    Map<String, dynamic>? details,
+  ) {
+    final result = <dynamic>[];
+    final seenIds = <String>{};
+    final seenSignatures = <String>{};
+
+    void addRegion(
+      Map<String, dynamic> region, {
+      bool forceGreetingPhoto = false,
+    }) {
+      final normalized = Map<String, dynamic>.from(region);
+      final isPhoto = forceGreetingPhoto || _isGreetingPhotoRegion(normalized);
+      if (isPhoto) {
+        normalized['isGreetingPhotoRegion'] = true;
+      }
+
+      final id = (normalized['id'] ?? normalized['_id'] ?? '').toString().trim();
+      if (id.isNotEmpty && !seenIds.add(id)) {
+        return;
+      }
+
+      final rx = (normalized['x'] as num?)?.toDouble() ?? 0.0;
+      final ry = (normalized['y'] as num?)?.toDouble() ?? 0.0;
+      final rw = (normalized['width'] as num?)?.toDouble() ?? 0.0;
+      final rh = (normalized['height'] as num?)?.toDouble() ?? 0.0;
+      final varName = _regionVariableName(normalized);
+      final title = (normalized['title'] ?? normalized['label'] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase();
+      final defaultText = (normalized['defaultText'] ??
+              _regionData(normalized)['text'] ??
+              _regionData(normalized)['value'] ??
+              '')
+          .toString()
+          .trim();
+
+      final signature = isPhoto
+          ? 'photo|${rx.toStringAsFixed(1)}|${ry.toStringAsFixed(1)}|${rw.toStringAsFixed(1)}|${rh.toStringAsFixed(1)}'
+          : 'text|${rx.toStringAsFixed(1)}|${ry.toStringAsFixed(1)}|${rw.toStringAsFixed(1)}|${rh.toStringAsFixed(1)}|$varName|$title|$defaultText';
+
+      if (seenSignatures.add(signature)) {
+        result.add(normalized);
+      }
+    }
+
+    void collectFromRegionsList(dynamic rawList) {
+      for (final raw in _decodeDynamicRegionList(rawList)) {
+        if (raw is Map) {
+          addRegion(Map<String, dynamic>.from(raw));
+        }
+      }
+    }
+
+    collectFromRegionsList(template?.regions);
+    if (details != null) {
+      collectFromRegionsList(details['regions']);
+      for (final nestedKey in const ['template', 'greeting', 'image', 'data']) {
+        final nested = details[nestedKey];
+        if (nested is Map) {
+          collectFromRegionsList(nested['regions']);
+        }
+      }
+    }
+
+    final rawPhotos = <dynamic>[
+      template?.photoRegion,
+      if (details != null) details['photoRegion'],
+      if (details?['template'] is Map)
+        (details!['template'] as Map)['photoRegion'],
+      if (details?['greeting'] is Map)
+        (details!['greeting'] as Map)['photoRegion'],
+      if (details?['image'] is Map) (details!['image'] as Map)['photoRegion'],
+    ];
+    for (final rawPhoto in rawPhotos) {
+      final photoMap = _decodeDynamicRegionMap(rawPhoto);
+      if (photoMap != null && photoMap.isNotEmpty) {
+        addRegion(photoMap, forceGreetingPhoto: true);
+      }
+    }
+    return result;
+  }
+
+  static Map<String, dynamic> _regionData(Map<String, dynamic> region) =>
+      region['data'] is Map
+      ? Map<String, dynamic>.from(region['data'] as Map)
+      : const <String, dynamic>{};
+
+  static String _regionVariableName(Map<String, dynamic> region) {
+    final data = _regionData(region);
+    return (region['variableName'] ?? data['dataType'] ?? data['type'] ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
+  }
+
+  static bool _isGreetingPhotoRegion(Map<String, dynamic> region) {
+    final type = (region['type'] ?? '').toString().trim().toLowerCase();
+    final variableName = _regionVariableName(region);
+    final label = (region['title'] ?? region['label'] ?? '')
+        .toString()
+        .toLowerCase();
+    return region['isGreetingPhotoRegion'] == true ||
+        type == 'image' ||
+        type == 'photo' ||
+        variableName.contains('photo') ||
+        label.contains('photo');
+  }
+
+  Future<void> _openPosterCustomization(
+    BuildContext context,
+    FestivalPosterTemplate template,
+  ) async {
+    if (template.isVideo ||
+        (_currentFestival.isVideo && !template.isEditable)) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => FestivalVideoEditorScreen(
+            title: template.title.isNotEmpty
+                ? template.title
+                : _currentFestival.name,
+            videoUrl: template.imageAsset,
+            festivalId: _currentFestival.id,
+            imageId: template.imageId,
+            user: _currentUser,
+            recommendedFrameId:
+                template.recommendedFrameId ??
+                _currentFestival.recommendedFrameId,
+            exportService: _posterExportService,
+          ),
+        ),
+      );
+      return;
+    }
+
+    final greetingId = template.greetingId ?? _currentFestival.greetingId;
+    final isGreeting =
+        _currentFestival.category.toLowerCase() == 'greetings' ||
+        _currentFestival.id.startsWith('greeting_') ||
+        greetingId != null;
+    final existing = _cachedGreetingTemplateDetails(template);
+    final templateHasRegions =
+        (template.regions?.isNotEmpty == true) || template.photoRegion != null;
+    if (!templateHasRegions && !_hasAnyTemplateRegionData(existing)) {
+      Future<void> cacheDetails(Future<Map<String, dynamic>?> request) async {
+        final details = await request;
+        if (details == null || !mounted) return;
+        _cacheGreetingTemplateDetails(
+          details,
+          fallbackImageId: template.imageId,
+          fallbackPath: template.imageAsset,
+          fallbackGreetingId: greetingId,
+        );
+        _dataRevision.value++;
+      }
+
+      if (isGreeting && greetingId != null && greetingId.trim().isNotEmpty) {
+        unawaited(
+          cacheDetails(
+            PosterFrames.fetchImageEditorFrames(
+              greetingId: greetingId,
+              imageId: template.imageId,
+              imagePath: template.imageAsset,
+              httpClient: widget.imageEditorClient,
+              authTokenProvider: widget.authTokenProvider,
+            ),
+          ),
+        );
+      } else if (_templateLookupKey(template) != _initialImageEditorLookupKey &&
+          ((_subCategoryId != null && _subCategoryId!.isNotEmpty) ||
+              (_customcategoryId != null && _customcategoryId!.isNotEmpty) ||
+              (_categoryId != null && _categoryId!.isNotEmpty))) {
+        unawaited(
+          cacheDetails(
+            PosterFrames.fetchImageEditorFrames(
+              categoryId: (_categoryId != null && _categoryId!.isNotEmpty)
+                  ? _categoryId
+                  : null,
+              subCategoryId:
+                  (_subCategoryId != null && _subCategoryId!.isNotEmpty)
+                  ? _subCategoryId
+                  : null,
+              customcategoryId:
+                  (_customcategoryId != null && _customcategoryId!.isNotEmpty)
+                  ? _customcategoryId
+                  : null,
+              imageId: template.imageId,
+              imagePath: template.imageAsset,
+              httpClient: widget.imageEditorClient,
+              authTokenProvider: widget.authTokenProvider,
+            ),
+          ),
+        );
+      }
+    }
+    if (!mounted) return;
+    _showPosterCustomizationSheet(this.context, template: template);
   }
 
   /// Universal adaptive image loader supporting network URLs and local assets safely.
@@ -345,6 +788,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
     BoxFit fit = BoxFit.cover,
     double? width,
     double? height,
+    int? cacheWidth,
     Alignment alignment = Alignment.center,
     Widget? fallback,
   }) {
@@ -352,14 +796,26 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
       return fallback ?? Container(color: const Color(0xFFEDE9FE));
     }
     if (path.startsWith('http://') || path.startsWith('https://')) {
-      return Image.network(
-        path,
+      final resolvedMemCacheWidth = cacheWidth != null && cacheWidth > 0
+          ? cacheWidth
+          : 720;
+      final resolvedWidth = width != null && width.isFinite && width > 0
+          ? width
+          : null;
+      final resolvedHeight = height != null && height.isFinite && height > 0
+          ? height
+          : null;
+      return CachedNetworkImage(
+        imageUrl: path,
         fit: fit,
-        width: width,
-        height: height,
+        width: resolvedWidth,
+        height: resolvedHeight,
+        memCacheWidth: resolvedMemCacheWidth,
         alignment: alignment,
-        errorBuilder: (context, error, stackTrace) =>
-            fallback ?? Container(color: const Color(0xFFEDE9FE)),
+        placeholder: (context, url) =>
+            fallback ?? const ColoredBox(color: Color(0xFFEDE9FE)),
+        errorWidget: (context, url, error) =>
+            fallback ?? const ColoredBox(color: Color(0xFFEDE9FE)),
       );
     }
     return Image.asset(
@@ -367,7 +823,9 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
       fit: fit,
       width: width,
       height: height,
+      cacheWidth: cacheWidth,
       alignment: alignment,
+      gaplessPlayback: true,
       errorBuilder: (context, error, stackTrace) =>
           fallback ?? Container(color: const Color(0xFFEDE9FE)),
     );
@@ -382,47 +840,134 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
       if (routeArgs is FestivalItem) {
         _currentFestival = routeArgs;
       } else if (routeArgs is Map) {
-        final title = (routeArgs['title'] ?? routeArgs['name'] ?? 'Poster')
-            .toString();
-        final imageAsset = (routeArgs['imageAsset'] ?? '').toString();
-        final isEditable = routeArgs['isEditable'] == true;
-        if (imageAsset.isNotEmpty) {
-          _currentFestival = FestivalItem(
-            id: 'custom_${imageAsset.hashCode}',
-            name: title,
-            nameGu: title,
-            nameHi: title,
-            dateDisplay: '',
-            category: 'custom',
-            categoryName: title,
-            imageAsset: imageAsset,
-            isEditable: isEditable,
-            templateCount: 1,
-            posterTemplates: [
-              FestivalPosterTemplate(
-                id: 'custom_0',
-                title: title,
-                imageAsset: imageAsset,
-              ),
-            ],
-          );
+        if (routeArgs['autoOpenFirstTemplate'] == true) {
+          _autoOpenFirstTemplate = true;
+        }
+        final argSubCat =
+            (routeArgs['subCategoryId'] ?? routeArgs['subcategoryId'])
+                ?.toString()
+                .trim();
+        if (argSubCat != null && argSubCat.isNotEmpty) {
+          _subCategoryId = argSubCat;
+        }
+        final argCustomCat =
+            (routeArgs['customcategoryId'] ?? routeArgs['customCategoryId'])
+                ?.toString()
+                .trim();
+        if (argCustomCat != null && argCustomCat.isNotEmpty) {
+          _customcategoryId = argCustomCat;
+        }
+        final argCategoryId = routeArgs['categoryId']?.toString().trim();
+        if (argCategoryId != null && argCategoryId.isNotEmpty) {
+          _categoryId = argCategoryId;
+        }
+        final passedFestival = routeArgs['festival'];
+        if (passedFestival is FestivalItem) {
+          _currentFestival = passedFestival;
+        } else {
+          final routeFestivalId = (routeArgs['festivalId'] ?? '')
+              .toString()
+              .trim();
+          final title = (routeArgs['title'] ?? routeArgs['name'] ?? 'Poster')
+              .toString();
+          final imageAsset = (routeArgs['imageAsset'] ?? '').toString();
+          final isEditable = routeArgs['isEditable'] == true;
+          if (routeFestivalId.isNotEmpty && !_didLoadHeroFestival) {
+            _didLoadHeroFestival = true;
+            _currentFestival = FestivalItem(
+              id: routeFestivalId,
+              name: title,
+              nameGu: title,
+              nameHi: title,
+              dateDisplay: '',
+              category: 'festival',
+              categoryName: title,
+              imageAsset: imageAsset,
+              heroBannerAsset: imageAsset,
+              isEditable: isEditable,
+              templateCount: 0,
+              posterTemplates: const [],
+            );
+            _loadFestivalById(routeFestivalId);
+          } else if (imageAsset.isNotEmpty) {
+            _currentFestival = FestivalItem(
+              id: 'custom_${imageAsset.hashCode}',
+              name: title,
+              nameGu: title,
+              nameHi: title,
+              dateDisplay: '',
+              category: routeArgs['greetingId'] != null
+                  ? 'greetings'
+                  : 'custom',
+              categoryName: title,
+              imageAsset: imageAsset,
+              isEditable: isEditable,
+              greetingId: routeArgs['greetingId']?.toString(),
+              templateCount: 1,
+              posterTemplates: [
+                FestivalPosterTemplate(
+                  id: 'custom_0',
+                  title: title,
+                  imageAsset: imageAsset,
+                  regions: routeArgs['regions'] is List
+                      ? List<dynamic>.from(routeArgs['regions'] as List)
+                      : null,
+                  photoRegion: routeArgs['photoRegion'] is Map
+                      ? Map<String, dynamic>.from(
+                          routeArgs['photoRegion'] as Map,
+                        )
+                      : null,
+                  greetingId: routeArgs['greetingId']?.toString(),
+                  imageId: routeArgs['imageId']?.toString(),
+                  imageWidth:
+                      (routeArgs['imageWidth'] as num?)?.toDouble() ??
+                      (routeArgs['width'] as num?)?.toDouble(),
+                  imageHeight:
+                      (routeArgs['imageHeight'] as num?)?.toDouble() ??
+                      (routeArgs['height'] as num?)?.toDouble(),
+                  recommendedFrameId: routeArgs['recommendedFrameId']
+                      ?.toString(),
+                ),
+              ],
+            );
+          }
         }
       }
+    }
+    if (!_didLoadFrames) {
+      _didLoadFrames = true;
+      _loadFrames();
+    }
+    if (_autoOpenFirstTemplate &&
+        !_didAutoOpen &&
+        _currentFestival.posterTemplates.isNotEmpty) {
+      _didAutoOpen = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _openPosterCustomization(
+            context,
+            _currentFestival.posterTemplates.first,
+          );
+        }
+      });
     }
   }
 
   @override
   void dispose() {
+    _dataRevision.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
   Future<void> _loadUserProfile() async {
-    final profile = await _authService.getCurrentUser();
+    final profile = await _authService.getCurrentUser(refreshRemote: true);
+    PosterFrames.loadPersonalFramesFromUser(profile);
     if (mounted) {
       setState(() {
         _currentUser = profile;
       });
+      _dataRevision.value++;
     }
   }
 
@@ -443,6 +988,53 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
     }
   }
 
+  String _resolveInitialPosterFrameId({
+    FestivalPosterTemplate? template,
+    required bool isGreeting,
+    required List<dynamic> greetingRegions,
+  }) {
+    final rec =
+        (template?.recommendedFrameId ?? _currentFestival.recommendedFrameId)
+            ?.trim();
+    if (rec != null && rec.isNotEmpty) {
+      final matchedRec = PosterFrames.list.where(
+        (f) => f.id == rec || f.id == 'admin_$rec',
+      );
+      if (matchedRec.isNotEmpty) return matchedRec.first.id;
+    }
+
+    if (isGreeting) {
+      return 'none';
+    }
+
+    final personal = PosterFrames.list.where(
+      (f) => f.isPersonalFrame && f.imageUrl != null && f.imageUrl!.isNotEmpty,
+    );
+    if (personal.isNotEmpty) return personal.first.id;
+
+    final remoteAdmin = PosterFrames.list.where(
+      (f) => f.id != 'none' && f.imageUrl != null && f.imageUrl!.isNotEmpty,
+    );
+    if (remoteAdmin.isNotEmpty) return remoteAdmin.first.id;
+
+    if (PosterFrames.list.any((f) => f.id == 'admin_kesariya')) {
+      return 'admin_kesariya';
+    }
+    return PosterFrames.list.length > 1 ? PosterFrames.list[1].id : 'none';
+  }
+
+  Widget _buildPhotoAdjustBar({
+    required PosterPhotoTransform transform,
+    required ValueChanged<PosterPhotoTransform> onChanged,
+    ValueChanged<PosterPhotoTransform>? onCommit,
+  }) {
+    return PosterPhotoAdjustBar(
+      transform: transform,
+      onChanged: onChanged,
+      onCommit: onCommit,
+    );
+  }
+
   void _showPosterCustomizationSheet(
     BuildContext context, {
     FestivalPosterTemplate? template,
@@ -450,43 +1042,174 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
     final title = template?.title ?? _currentFestival.name;
     final imageAsset = template?.imageAsset ?? _currentFestival.imageAsset;
     final isAnnouncement = _currentFestival.isAnnouncement;
+    final isGreeting =
+        _currentFestival.category.toLowerCase() == 'greetings' ||
+        _currentFestival.category.toLowerCase() == 'greeting' ||
+        _currentFestival.dateDisplay.toLowerCase() == 'greeting' ||
+        _currentFestival.id.startsWith('greeting_') ||
+        _currentFestival.greetingId != null ||
+        template?.greetingId != null;
+    final greetingPhotoKey = template?.id ?? _currentFestival.id;
+    final initialGreetingRegions = _mergeGreetingRegions(
+      template,
+      _cachedGreetingTemplateDetails(template),
+    );
+    final hasExplicitRegions = initialGreetingRegions.isNotEmpty;
+    var greetingRegions = List<dynamic>.from(initialGreetingRegions);
 
-    // Pre-select:
-    // 1. If template or festival has a specific recommended frame ID, use it.
-    // 2. Otherwise, if the admin uploaded any custom frame, use the first custom admin frame!
-    // 3. Fallback to 'admin_kesariya'.
-    String? explicitRec =
-        template?.recommendedFrameId ?? _currentFestival.recommendedFrameId;
-    if (explicitRec != null && explicitRec.trim().isEmpty) explicitRec = null;
+    final posterPreviewKey = GlobalKey();
+    var isSavingPoster = false;
+    var isSharingPoster = false;
+    String? pendingRequestId;
+    var showOnlyPersonalFrames = false;
+    var userHasPickedFrame = false;
+    final canvasPointerCountNotifier = ValueNotifier<int>(0);
+    var photoTransform = const PosterPhotoTransform();
+    final photoTransformNotifier = ValueNotifier<PosterPhotoTransform>(
+      photoTransform,
+    );
+    var framePhotoTransform = const PosterPhotoTransform();
+    final framePhotoTransformNotifier = ValueNotifier<PosterPhotoTransform>(
+      framePhotoTransform,
+    );
+    var adjustFramePhoto = false;
+    final greetingTextControllers = <String, TextEditingController>{};
+    final greetingTextLabels = <String, String>{};
+    final greetingTextKeysOrder = <String>[];
+    final greetingTextNotifier = ValueNotifier<Map<String, String>>({});
+    var greetingTextScale = 1.0;
 
-    final firstAdminCustomFrame = PosterFrames.list.firstWhere(
-      (f) => f.imageUrl != null && f.imageUrl!.isNotEmpty,
-      orElse: () => const PosterFrameDef(
-        id: 'admin_kesariya',
-        name: 'Royal Kesariya',
-        previewColor: Colors.amber,
-      ),
+    void syncGreetingTextRegions(List<dynamic> regions) {
+      final nextOrder = <String>[];
+      var textIdx = 0;
+      for (final raw in regions) {
+        if (raw is! Map) continue;
+        final map = Map<String, dynamic>.from(raw);
+        if (_isGreetingPhotoRegion(map)) continue;
+
+        final idx = textIdx++;
+        final key = PosterFrameOverlay.resolveRegionTextKey(map, idx);
+        final label = PosterFrameOverlay.resolveRegionFieldLabel(map, idx);
+        if (!nextOrder.contains(key)) {
+          nextOrder.add(key);
+        }
+        greetingTextLabels[key] = label;
+        if (!greetingTextControllers.containsKey(key)) {
+          final initialText = PosterFrameOverlay.resolveInitialRegionText(
+            map,
+            user: _currentUser,
+          );
+          final ctrl = TextEditingController(text: initialText);
+          greetingTextControllers[key] = ctrl;
+          greetingTextNotifier.value = {
+            ...greetingTextNotifier.value,
+            key: initialText,
+          };
+        }
+      }
+      greetingTextKeysOrder
+        ..clear()
+        ..addAll(nextOrder);
+    }
+
+    syncGreetingTextRegions(greetingRegions);
+    var selectedFrameId = _resolveInitialPosterFrameId(
+      template: template,
+      isGreeting: isGreeting,
+      greetingRegions: greetingRegions,
     );
 
-    final requestedFrameId = explicitRec ?? firstAdminCustomFrame.id;
-    final recommendedFrameId = PosterFrames.list
-        .firstWhere(
-          (frame) =>
-              frame.id == requestedFrameId ||
-              frame.id == 'admin_$requestedFrameId' ||
-              'admin_${frame.id}' == requestedFrameId ||
-              frame.name.toLowerCase() == requestedFrameId.toLowerCase(),
-          orElse: () => firstAdminCustomFrame,
-        )
-        .id;
-    String selectedFrameId = recommendedFrameId;
-    var isSavingPoster = false;
+    Future<void> sharePoster(
+      BuildContext sheetContext,
+      void Function(void Function()) setSheetState,
+    ) async {
+      if (isSharingPoster || isSavingPoster) return;
+      final gateId = template?.imageId ?? _currentFestival.id;
+      final allowed = await SubscriptionService.instance.checkDownloadGate(
+        context,
+        imageId: gateId,
+        festivalId: _currentFestival.id,
+      );
+      if (!allowed || !sheetContext.mounted) return;
+      pendingRequestId ??= SubscriptionService.instance.generateRequestId();
+      setSheetState(() => isSharingPoster = true);
+      final messenger = ScaffoldMessenger.of(context);
+      try {
+        await WidgetsBinding.instance.endOfFrame;
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        await WidgetsBinding.instance.endOfFrame;
+        final bytes = await _posterExportService.captureBoundaryToBytes(
+          posterPreviewKey,
+          pixelRatio: 3.0,
+        );
+        if (bytes == null || bytes.isEmpty) {
+          throw StateError('The poster could not be rendered.');
+        }
+        final safeTitle = title
+            .trim()
+            .toLowerCase()
+            .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+            .replaceAll(RegExp(r'^_+|_+$'), '');
+        final filename =
+            '${safeTitle.isEmpty ? 'poster_share' : safeTitle}_'
+            '${DateTime.now().microsecondsSinceEpoch}';
+        final savedPath = await _posterExportService.savePosterAndGetPath(
+          bytes: bytes,
+          filename: filename,
+          format: 'png',
+        );
+        await MyDesignsArchiveService.instance.saveImageBytes(
+          bytes: bytes,
+          filename: filename,
+          extension: 'png',
+          title: title,
+          category: isGreeting ? 'Greeting' : 'Festival Poster',
+          userId: _currentUser?.userId,
+        );
+        await _posterExportService.sharePosterBytesOrPath(
+          bytes: bytes,
+          filePath: savedPath,
+          filename: filename,
+          format: 'png',
+        );
+        await SubscriptionService.instance.consumeCredit(
+          imageId: gateId,
+          scope: isGreeting ? 'greeting' : 'festival',
+          requestId: pendingRequestId!,
+        );
+        pendingRequestId = null;
+      } catch (error, stackTrace) {
+        debugPrint('Poster share failed: $error\n$stackTrace');
+        if (!mounted || !sheetContext.mounted) return;
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not share the poster right now. Please try again.',
+            ),
+            backgroundColor: Color(0xFFB91C1C),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      } finally {
+        if (sheetContext.mounted) {
+          setSheetState(() => isSharingPoster = false);
+        }
+      }
+    }
 
     Future<void> savePoster(
       BuildContext sheetContext,
       void Function(void Function()) setSheetState,
     ) async {
       if (isSavingPoster) return;
+      final allowed = await SubscriptionService.instance.checkDownloadGate(
+        context,
+        imageId: _currentFestival.id,
+        festivalId: _currentFestival.id,
+      );
+      if (!allowed) return;
+      if (!sheetContext.mounted) return;
+      pendingRequestId ??= SubscriptionService.instance.generateRequestId();
       setSheetState(() => isSavingPoster = true);
       final messenger = ScaffoldMessenger.of(context);
 
@@ -495,7 +1218,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
         await Future<void>.delayed(const Duration(milliseconds: 120));
         await WidgetsBinding.instance.endOfFrame;
         final bytes = await _posterExportService.captureBoundaryToBytes(
-          _posterPreviewKey,
+          posterPreviewKey,
           pixelRatio: 3.0,
         );
         if (bytes == null || bytes.isEmpty) {
@@ -514,6 +1237,20 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
           bytes: bytes,
           filename: filename,
         );
+        await MyDesignsArchiveService.instance.saveImageBytes(
+          bytes: bytes,
+          filename: filename,
+          extension: 'png',
+          title: title,
+          category: isGreeting ? 'Greeting' : 'Festival Poster',
+          userId: _currentUser?.userId,
+        );
+        await SubscriptionService.instance.consumeCredit(
+          imageId: _currentFestival.id,
+          scope: 'festival',
+          requestId: pendingRequestId!,
+        );
+        pendingRequestId = null;
 
         if (!mounted || !sheetContext.mounted) return;
         Navigator.of(sheetContext).pop();
@@ -544,761 +1281,1248 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
       }
     }
 
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) {
-          final bottomPadding = MediaQuery.of(ctx).viewInsets.bottom + 20.0;
-          final availableFrames = PosterFrames.list;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (ctx) => _CustomizerLifecycleHost(
+          onDispose: () {
+            canvasPointerCountNotifier.dispose();
+            photoTransformNotifier.dispose();
+            framePhotoTransformNotifier.dispose();
+            greetingTextNotifier.dispose();
+            for (final ctrl in greetingTextControllers.values) {
+              ctrl.dispose();
+            }
+          },
+          child: ValueListenableBuilder<int>(
+            valueListenable: _dataRevision,
+            builder: (ctx, _, _) => StatefulBuilder(
+              builder: (ctx, setSheetState) {
+                // Always merge any newly-loaded greeting regions (photoRegion & text regions)
+                final mergedGreetingRegions = _mergeGreetingRegions(
+                  template,
+                  _cachedGreetingTemplateDetails(template),
+                );
+                greetingRegions = mergedGreetingRegions;
+                syncGreetingTextRegions(greetingRegions);
 
-          return Container(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(ctx).size.height * 0.92,
-            ),
-            child: SingleChildScrollView(
-              padding: EdgeInsets.only(
-                left: 18.0,
-                right: 18.0,
-                top: 14.0,
-                bottom: bottomPadding,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Top Drag handle
-                  Center(
-                    child: Container(
-                      width: 42.0,
-                      height: 4.5,
-                      margin: const EdgeInsets.only(bottom: 12.0),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFCBD5E1),
-                        borderRadius: BorderRadius.circular(3.0),
-                      ),
+                if (!userHasPickedFrame) {
+                  selectedFrameId = _resolveInitialPosterFrameId(
+                    template: template,
+                    isGreeting: isGreeting || hasExplicitRegions,
+                    greetingRegions: greetingRegions,
+                  );
+                }
+                final effectiveHasGreetingPhotoRegion =
+                    (isGreeting || greetingRegions.isNotEmpty) &&
+                    greetingRegions.any(
+                      (region) =>
+                          region is Map &&
+                          region['isGreetingPhotoRegion'] == true,
+                    );
+                final selectedFrameDefinition = PosterFrames.findById(
+                  selectedFrameId,
+                );
+                final isPersonalFrameSelected =
+                    selectedFrameId != 'none' &&
+                    PosterFrames.isPersonalFrameId(selectedFrameId);
+                final frameHasEditablePhotoRegion =
+                    selectedFrameDefinition?.regions?.any((rawRegion) {
+                      if (rawRegion is! Map) return false;
+                      final region = Map<String, dynamic>.from(rawRegion);
+                      final type = (region['type'] ?? '')
+                          .toString()
+                          .toLowerCase();
+                      if (type != 'image' && type != 'photo') return false;
+                      final variableName =
+                          (region['variableName'] ??
+                                  (region['data'] is Map
+                                      ? (region['data'] as Map)['dataType']
+                                      : null) ??
+                                  '')
+                              .toString()
+                              .toLowerCase();
+                      final title = (region['title'] ?? region['label'] ?? '')
+                          .toString()
+                          .toLowerCase();
+                      return variableName.contains('photo') ||
+                          variableName.contains('user') ||
+                          variableName.contains('left') ||
+                          variableName.contains('right') ||
+                          variableName.startsWith('customdetails.') ||
+                          title.contains('photo');
+                    }) ??
+                    false;
+                final hasGeneratedFramePhoto =
+                    selectedFrameDefinition != null &&
+                    !selectedFrameDefinition.isPersonalFrame &&
+                    selectedFrameDefinition.imageUrl?.isNotEmpty == true &&
+                    (selectedFrameDefinition.regions?.isEmpty ?? true);
+                final canAdjustFramePhoto =
+                    frameHasEditablePhotoRegion || hasGeneratedFramePhoto;
+                if (!canAdjustFramePhoto || isPersonalFrameSelected) {
+                  adjustFramePhoto = false;
+                }
+                final shouldRenderSelectedFrame =
+                    selectedFrameId != 'none' &&
+                    (!isGreeting ||
+                        !hasExplicitRegions ||
+                        userHasPickedFrame ||
+                        selectedFrameDefinition?.regions?.isNotEmpty == true);
+                final recipientPhotoUrl =
+                    _greetingPhotosByTemplate[greetingPhotoKey];
+
+                return Scaffold(
+                  backgroundColor: Colors.white,
+                  appBar: AppBar(
+                    backgroundColor: Colors.white,
+                    elevation: 0.5,
+                    foregroundColor: AppColors.textNavy,
+                    leading: IconButton(
+                      icon: const Icon(Icons.arrow_back_rounded),
+                      onPressed: () => Navigator.of(ctx).pop(),
                     ),
-                  ),
-
-                  // Header Row
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                if (isAnnouncement)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8.0,
-                                      vertical: 3.0,
-                                    ),
-                                    margin: const EdgeInsets.only(right: 6.0),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFEFF6FF),
-                                      borderRadius: BorderRadius.circular(6.0),
-                                      border: Border.all(
-                                        color: const Color(0xFF93C5FD),
-                                      ),
-                                    ),
-                                    child: const Text(
-                                      '📢 પરિપત્ર / જાહેરાત',
-                                      style: TextStyle(
-                                        fontSize: 11.0,
-                                        fontWeight: FontWeight.w700,
-                                        color: Color(0xFF1D4ED8),
-                                      ),
-                                    ),
-                                  )
-                                else
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8.0,
-                                      vertical: 3.0,
-                                    ),
-                                    margin: const EdgeInsets.only(right: 6.0),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFFDF2F8),
-                                      borderRadius: BorderRadius.circular(6.0),
-                                      border: Border.all(
-                                        color: const Color(0xFFFBCFE8),
-                                      ),
-                                    ),
-                                    child: const Text(
-                                      '⭐ ૧-ક્લિક ફ્રેમ પોસ્ટર',
-                                      style: TextStyle(
-                                        fontSize: 11.0,
-                                        fontWeight: FontWeight.w700,
-                                        color: Color(0xFFDB2777),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 4.0),
-                            Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 17.0,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.textNavy,
-                              ),
-                            ),
-                          ],
+                    title: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isAnnouncement
+                              ? '📢 પરિપત્ર / જાહેરાત'
+                              : '⭐ પોસ્ટર કસ્ટમાઇઝર',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: isAnnouncement
+                                ? const Color(0xFF1D4ED8)
+                                : const Color(0xFFDB2777),
+                          ),
                         ),
-                      ),
-                      IconButton(
-                        icon: const Icon(
-                          Icons.close_rounded,
-                          color: Color(0xFF64748B),
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textNavy,
+                          ),
                         ),
-                        onPressed: () => Navigator.of(ctx).pop(),
+                      ],
+                    ),
+                    actions: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 12.0),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 165.0),
+                            child: const AccountPlanChip(compact: true),
+                          ),
+                        ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12.0),
-
-                  // --- ANNOUNCEMENT VIEW (View & Share only, no user frame) ---
-                  if (isAnnouncement) ...[
-                    RepaintBoundary(
-                      key: _posterPreviewKey,
-                      child: Container(
-                        height: 320.0,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(16.0),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.05),
-                              blurRadius: 10.0,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(16.0),
-                          child: _buildAdaptiveImage(
-                            imageAsset,
-                            fit: BoxFit.contain,
-                            width: double.infinity,
-                            height: double.infinity,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12.0),
-                    Container(
-                      padding: const EdgeInsets.all(10.0),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF0FDF4),
-                        borderRadius: BorderRadius.circular(10.0),
-                        border: Border.all(color: const Color(0xFFBBF7D0)),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(
-                            Icons.info_outline_rounded,
-                            color: Color(0xFF16A34A),
-                            size: 18.0,
-                          ),
-                          SizedBox(width: 8.0),
-                          Expanded(
-                            child: Text(
-                              'આ સત્તાવાર પરિપત્ર છે. તેને સીધું ગ્રામજનો અને વોટ્સએપ ગ્રુપમાં શેર કરી શકો છો.',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: Color(0xFF15803D),
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ]
-                  // --- FESTIVAL POSTER VIEW (1-Click Frame Overlay) ---
-                  else ...[
-                    // Square live canvas preview with PosterFrameOverlay
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final canvasWidth = constraints.maxWidth;
-                        final canvasHeight = canvasWidth;
-
-                        return RepaintBoundary(
-                          key: _posterPreviewKey,
-                          child: Container(
-                            width: canvasWidth,
-                            height: canvasHeight,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0F172A),
-                              borderRadius: BorderRadius.circular(16.0),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.12),
-                                  blurRadius: 12.0,
-                                  offset: const Offset(0, 4),
-                                ),
-                              ],
-                            ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(16.0),
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  // 1. Base Festival Artwork
-                                  _buildAdaptiveImage(
-                                    imageAsset,
-                                    fit: BoxFit.cover,
-                                    width: double.infinity,
-                                    height: double.infinity,
+                  body: SafeArea(
+                    child: Builder(
+                      builder: (context) {
+                        final Widget posterCanvasWidget = isAnnouncement
+                            ? Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(16.0),
+                                  border: Border.all(
+                                    color: const Color(0xFFE2E8F0),
                                   ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.05,
+                                      ),
+                                      blurRadius: 10.0,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ],
+                                ),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(16.0),
+                                  child: RepaintBoundary(
+                                    key: posterPreviewKey,
+                                    child: AspectRatio(
+                                      aspectRatio: 6 / 8,
+                                      child: Container(
+                                        color: Colors.white,
+                                        child: _buildAdaptiveImage(
+                                          imageAsset,
+                                          fit: BoxFit.contain,
+                                          width: double.infinity,
+                                          height: double.infinity,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : Listener(
+                                onPointerDown: (_) =>
+                                    canvasPointerCountNotifier.value++,
+                                onPointerUp: (_) =>
+                                    canvasPointerCountNotifier.value =
+                                        (canvasPointerCountNotifier.value - 1)
+                                            .clamp(0, 10),
+                                onPointerCancel: (_) =>
+                                    canvasPointerCountNotifier.value =
+                                        (canvasPointerCountNotifier.value - 1)
+                                            .clamp(0, 10),
+                                child: LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final canvasWidth = constraints.maxWidth;
+                                    final canvasHeight =
+                                        canvasWidth / (6.0 / 8.0);
 
-                                  // 2. Instant Frame Overlay with user's name & details
-                                  PosterFrameOverlay(
-                                    frameId: selectedFrameId,
-                                    user: _currentUser,
-                                    w: canvasWidth,
-                                    h: canvasHeight,
-                                    customPhotoUrl:
-                                        (_customPhotoUrl != null &&
-                                            _customPhotoUrl!.isNotEmpty)
-                                        ? _customPhotoUrl
-                                        : null,
-                                    onTapPhoto: () =>
-                                        _pickUserPhoto(setSheetState),
+                                    return Container(
+                                      width: canvasWidth,
+                                      height: canvasHeight,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(
+                                          16.0,
+                                        ),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Colors.black.withValues(
+                                              alpha: 0.12,
+                                            ),
+                                            blurRadius: 12.0,
+                                            offset: const Offset(0, 4),
+                                          ),
+                                        ],
+                                      ),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(
+                                          16.0,
+                                        ),
+                                        child: RepaintBoundary(
+                                          key: posterPreviewKey,
+                                          child: Container(
+                                            width: canvasWidth,
+                                            height: canvasHeight,
+                                            color: Colors.white,
+                                            child: Stack(
+                                              fit: StackFit.expand,
+                                              children: [
+                                                // 1. Base Festival Artwork
+                                                _buildAdaptiveImage(
+                                                  imageAsset,
+                                                  fit: BoxFit.contain,
+                                                  width: double.infinity,
+                                                  height: double.infinity,
+                                                ),
+
+                                                // 2. Greeting Admin-selected regions (photo clip + editable text regions)
+                                                if ((isGreeting ||
+                                                        greetingRegions
+                                                            .isNotEmpty) &&
+                                                    greetingRegions.isNotEmpty)
+                                                  ValueListenableBuilder<
+                                                    Map<String, String>
+                                                  >(
+                                                    valueListenable:
+                                                        greetingTextNotifier,
+                                                    builder: (_, textValues, _) => PosterFrameOverlay(
+                                                      key: ValueKey(
+                                                        'greeting_regions_${template?.id ?? _currentFestival.id}',
+                                                      ),
+                                                      frameId:
+                                                          '__regions_only__',
+                                                      overrideRegions:
+                                                          greetingRegions,
+                                                      user: _currentUser,
+                                                      w: canvasWidth,
+                                                      h: canvasHeight,
+                                                      regionBaseWidth:
+                                                          template
+                                                              ?.imageWidth ??
+                                                          _readImageDimension(
+                                                            _cachedGreetingTemplateDetails(
+                                                              template,
+                                                            ),
+                                                            'imageWidth',
+                                                            'width',
+                                                          ) ??
+                                                          600.0,
+                                                      regionBaseHeight:
+                                                          template
+                                                              ?.imageHeight ??
+                                                          _readImageDimension(
+                                                            _cachedGreetingTemplateDetails(
+                                                              template,
+                                                            ),
+                                                            'imageHeight',
+                                                            'height',
+                                                          ) ??
+                                                          800.0,
+                                                      customPhotoUrl:
+                                                          recipientPhotoUrl,
+                                                      customTextValues:
+                                                          textValues,
+                                                      customTextFontScale:
+                                                          greetingTextScale,
+                                                      onGreetingTextRegionPanUpdate: (regionKey, delta) {
+                                                        var textIndex = 0;
+                                                        for (
+                                                          var index = 0;
+                                                          index <
+                                                              greetingRegions
+                                                                  .length;
+                                                          index++
+                                                        ) {
+                                                          final raw =
+                                                              greetingRegions[index];
+                                                          if (raw is! Map) {
+                                                            continue;
+                                                          }
+                                                          final region =
+                                                              Map<
+                                                                String,
+                                                                dynamic
+                                                              >.from(raw);
+                                                          final type =
+                                                              region['type']
+                                                                  ?.toString()
+                                                                  .toLowerCase() ??
+                                                              '';
+                                                          if (type == 'image' ||
+                                                              type == 'photo' ||
+                                                              region['isGreetingPhotoRegion'] ==
+                                                                  true) {
+                                                            continue;
+                                                          }
+                                                          if (type.isNotEmpty &&
+                                                              type != 'text' &&
+                                                              !type.contains(
+                                                                'text',
+                                                              )) {
+                                                            continue;
+                                                          }
+                                                          final currentIndex =
+                                                              textIndex++;
+                                                          final key =
+                                                              PosterFrameOverlay.resolveRegionTextKey(
+                                                                region,
+                                                                currentIndex,
+                                                              );
+                                                          if (key !=
+                                                              regionKey) {
+                                                            continue;
+                                                          }
+                                                          final baseWidth =
+                                                              (region['imageWidth']
+                                                                      as num?)
+                                                                  ?.toDouble() ??
+                                                              600.0;
+                                                          final baseHeight =
+                                                              (region['imageHeight']
+                                                                      as num?)
+                                                                  ?.toDouble() ??
+                                                              800.0;
+                                                          final x =
+                                                              (region['x']
+                                                                      as num?)
+                                                                  ?.toDouble() ??
+                                                              0.0;
+                                                          final y =
+                                                              (region['y']
+                                                                      as num?)
+                                                                  ?.toDouble() ??
+                                                              0.0;
+                                                          final width =
+                                                              (region['width']
+                                                                      as num?)
+                                                                  ?.toDouble() ??
+                                                              0.0;
+                                                          final height =
+                                                              (region['height']
+                                                                      as num?)
+                                                                  ?.toDouble() ??
+                                                              0.0;
+                                                          final xUnit =
+                                                              x > 100 ||
+                                                                  width > 100
+                                                              ? baseWidth
+                                                              : 100.0;
+                                                          final yUnit =
+                                                              y > 100 ||
+                                                                  height > 100
+                                                              ? baseHeight
+                                                              : 100.0;
+                                                          region['x'] =
+                                                              (x +
+                                                                      delta.dx *
+                                                                          xUnit)
+                                                                  .clamp(
+                                                                    0.0,
+                                                                    (xUnit -
+                                                                            width)
+                                                                        .clamp(
+                                                                          0.0,
+                                                                          xUnit,
+                                                                        ),
+                                                                  );
+                                                          region['y'] =
+                                                              (y +
+                                                                      delta.dy *
+                                                                          yUnit)
+                                                                  .clamp(
+                                                                    0.0,
+                                                                    (yUnit -
+                                                                            height)
+                                                                        .clamp(
+                                                                          0.0,
+                                                                          yUnit,
+                                                                        ),
+                                                                  );
+                                                          setSheetState(() {
+                                                            greetingRegions =
+                                                                List<
+                                                                    dynamic
+                                                                  >.from(
+                                                                    greetingRegions,
+                                                                  )
+                                                                  ..[index] =
+                                                                      region;
+                                                          });
+                                                          break;
+                                                        }
+                                                      },
+                                                      photoTransform:
+                                                          photoTransform,
+                                                      photoTransformListenable:
+                                                          adjustFramePhoto
+                                                          ? null
+                                                          : photoTransformNotifier,
+                                                      onPhotoTransformChanged:
+                                                          adjustFramePhoto
+                                                          ? null
+                                                          : (t) =>
+                                                                photoTransformNotifier
+                                                                        .value =
+                                                                    t,
+                                                      onPhotoTransformEnd:
+                                                          adjustFramePhoto
+                                                          ? null
+                                                          : (
+                                                              t,
+                                                            ) => setSheetState(
+                                                              () =>
+                                                                  photoTransform =
+                                                                      t,
+                                                            ),
+                                                      enableCanvasPhotoDrag:
+                                                          !adjustFramePhoto &&
+                                                          effectiveHasGreetingPhotoRegion,
+                                                      onTapPhoto: () =>
+                                                          _pickGreetingRecipientPhoto(
+                                                            greetingPhotoKey,
+                                                            setSheetState,
+                                                          ),
+                                                      showRecipientPhotoPlaceholder:
+                                                          !isSavingPoster &&
+                                                          !isSharingPoster,
+                                                    ),
+                                                  ),
+
+                                                // 3. Selected Personal / Admin / Designer Frame Overlay
+                                                if (shouldRenderSelectedFrame)
+                                                  Positioned.fill(
+                                                    child: PosterFrameOverlay(
+                                                      key: ValueKey(
+                                                        'sheet_frame_overlay_$selectedFrameId',
+                                                      ),
+                                                      frameId: selectedFrameId,
+                                                      user: _currentUser,
+                                                      w: canvasWidth,
+                                                      h: canvasHeight,
+                                                      photoTransform:
+                                                          isPersonalFrameSelected
+                                                          ? const PosterPhotoTransform()
+                                                          : isGreeting
+                                                          ? framePhotoTransform
+                                                          : photoTransform,
+                                                      photoTransformListenable:
+                                                          isPersonalFrameSelected
+                                                          ? null
+                                                          : isGreeting
+                                                          ? adjustFramePhoto
+                                                                ? framePhotoTransformNotifier
+                                                                : null
+                                                          : photoTransformNotifier,
+                                                      onPhotoTransformChanged:
+                                                          isPersonalFrameSelected
+                                                          ? null
+                                                          : isGreeting &&
+                                                                !adjustFramePhoto
+                                                          ? null
+                                                          : (t) =>
+                                                                (isGreeting
+                                                                            ? framePhotoTransformNotifier
+                                                                            : photoTransformNotifier)
+                                                                        .value =
+                                                                    t,
+                                                      onPhotoTransformEnd:
+                                                          isPersonalFrameSelected
+                                                          ? null
+                                                          : (
+                                                              t,
+                                                            ) => setSheetState(() {
+                                                              if (isGreeting) {
+                                                                framePhotoTransform =
+                                                                    t;
+                                                              } else {
+                                                                photoTransform =
+                                                                    t;
+                                                              }
+                                                            }),
+                                                      enableCanvasPhotoDrag:
+                                                          !isPersonalFrameSelected &&
+                                                          (!isGreeting ||
+                                                              adjustFramePhoto),
+                                                    ),
+                                                  ),
+
+                                                const AppWatermarkOverlay(),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              );
+
+                        final controlsWidgets = <Widget>[
+                          if (isAnnouncement)
+                            Container(
+                              padding: const EdgeInsets.all(10.0),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF0FDF4),
+                                borderRadius: BorderRadius.circular(10.0),
+                                border: Border.all(
+                                  color: const Color(0xFFBBF7D0),
+                                ),
+                              ),
+                              child: const Row(
+                                children: [
+                                  Icon(
+                                    Icons.info_outline_rounded,
+                                    color: Color(0xFF16A34A),
+                                    size: 18.0,
+                                  ),
+                                  SizedBox(width: 8.0),
+                                  Expanded(
+                                    child: Text(
+                                      'આ સત્તાવાર પરિપત્ર છે. તેને સીધું ગ્રામજનો અને વોટ્સએપ ગ્રુપમાં શેર કરી શકો છો.',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: Color(0xFF15803D),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
                                   ),
                                 ],
                               ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 12.0),
-
-                    // User identity chip with "Add / Change Photo" action
-                    Builder(
-                      builder: (context) {
-                        final effectivePhoto =
-                            (_customPhotoUrl != null &&
-                                _customPhotoUrl!.isNotEmpty)
-                            ? _customPhotoUrl
-                            : _currentUser?.profilePhotoUrl;
-                        final hasPhoto =
-                            effectivePhoto != null && effectivePhoto.isNotEmpty;
-
-                        ImageProvider? photoProvider;
-                        if (hasPhoto) {
-                          if (effectivePhoto.startsWith('data:')) {
-                            final raw = effectivePhoto.contains(',')
-                                ? effectivePhoto.split(',').last
-                                : effectivePhoto;
-                            try {
-                              photoProvider = MemoryImage(base64Decode(raw));
-                            } catch (_) {}
-                          } else if (effectivePhoto.startsWith('http://') ||
-                              effectivePhoto.startsWith('https://')) {
-                            photoProvider = NetworkImage(effectivePhoto);
-                          }
-                        }
-
-                        return Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10.0,
-                            vertical: 8.0,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(12.0),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
-                          ),
-                          child: Row(
-                            children: [
-                              GestureDetector(
-                                onTap: () => _pickUserPhoto(setSheetState),
-                                child: Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    CircleAvatar(
-                                      radius: 16.0,
-                                      backgroundColor: const Color(0xFF7C3AED),
-                                      backgroundImage: photoProvider,
-                                      child: !hasPhoto
-                                          ? const Icon(
-                                              Icons.person,
-                                              size: 18.0,
-                                              color: Colors.white,
-                                            )
-                                          : null,
-                                    ),
-                                    Positioned(
-                                      bottom: -2,
-                                      right: -2,
-                                      child: Container(
-                                        padding: const EdgeInsets.all(2.5),
-                                        decoration: const BoxDecoration(
-                                          color: Color(0xFF2563EB),
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: const Icon(
-                                          Icons.camera_alt,
-                                          size: 8.5,
-                                          color: Colors.white,
-                                        ),
+                            )
+                          else ...[
+                            if ((selectedFrameId != 'none' &&
+                                    !isPersonalFrameSelected) ||
+                                effectiveHasGreetingPhotoRegion)
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (isGreeting &&
+                                      effectiveHasGreetingPhotoRegion &&
+                                      canAdjustFramePhoto &&
+                                      !isPersonalFrameSelected) ...[
+                                    const Text(
+                                      'Choose photo to adjust',
+                                      style: TextStyle(
+                                        fontSize: 12.0,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF475569),
                                       ),
                                     ),
+                                    const SizedBox(height: 6.0),
+                                    Wrap(
+                                      spacing: 8.0,
+                                      children: [
+                                        ChoiceChip(
+                                          key: const ValueKey(
+                                            'greeting_adjust_target_recipient',
+                                          ),
+                                          label: const Text('Greeting Photo'),
+                                          selected: !adjustFramePhoto,
+                                          onSelected: (_) => setSheetState(
+                                            () => adjustFramePhoto = false,
+                                          ),
+                                        ),
+                                        ChoiceChip(
+                                          key: const ValueKey(
+                                            'greeting_adjust_target_frame',
+                                          ),
+                                          label: const Text('Frame Photo'),
+                                          selected: adjustFramePhoto,
+                                          onSelected: (_) => setSheetState(
+                                            () => adjustFramePhoto = true,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6.0),
                                   ],
+                                  ValueListenableBuilder<PosterPhotoTransform>(
+                                    valueListenable: adjustFramePhoto
+                                        ? framePhotoTransformNotifier
+                                        : photoTransformNotifier,
+                                    builder: (_, liveTransform, _) =>
+                                        _buildPhotoAdjustBar(
+                                          transform: liveTransform,
+                                          onChanged: (t) {
+                                            final notifier = adjustFramePhoto
+                                                ? framePhotoTransformNotifier
+                                                : photoTransformNotifier;
+                                            notifier.value = t;
+                                          },
+                                          onCommit: (t) {
+                                            if (adjustFramePhoto) {
+                                              framePhotoTransformNotifier
+                                                      .value =
+                                                  t;
+                                              setSheetState(
+                                                () => framePhotoTransform = t,
+                                              );
+                                            } else {
+                                              photoTransformNotifier.value = t;
+                                              setSheetState(
+                                                () => photoTransform = t,
+                                              );
+                                            }
+                                          },
+                                        ),
+                                  ),
+                                ],
+                              ),
+
+                            if (effectiveHasGreetingPhotoRegion) ...[
+                              Row(
+                                children: [
+                                  const Expanded(
+                                    child: Text(
+                                      "Greeting recipient's photo",
+                                      style: TextStyle(
+                                        color: Color(0xFF1E293B),
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  OutlinedButton.icon(
+                                    key: const ValueKey(
+                                      'greeting_recipient_photo_action',
+                                    ),
+                                    onPressed: () =>
+                                        _pickGreetingRecipientPhoto(
+                                          greetingPhotoKey,
+                                          setSheetState,
+                                        ),
+                                    icon: Icon(
+                                      recipientPhotoUrl == null
+                                          ? Icons.add_a_photo_outlined
+                                          : Icons.edit_outlined,
+                                      size: 18,
+                                    ),
+                                    label: Text(
+                                      recipientPhotoUrl == null
+                                          ? "Add Person's Photo"
+                                          : "Change Photo",
+                                    ),
+                                  ),
+                                  if (recipientPhotoUrl != null)
+                                    IconButton(
+                                      key: const ValueKey(
+                                        'remove_greeting_recipient_photo',
+                                      ),
+                                      tooltip: 'Remove recipient photo',
+                                      onPressed: () {
+                                        setState(() {
+                                          _greetingPhotosByTemplate.remove(
+                                            greetingPhotoKey,
+                                          );
+                                          _greetingOriginalPhotosByTemplate
+                                              .remove(greetingPhotoKey);
+                                          _greetingCutoutPhotosByTemplate
+                                              .remove(greetingPhotoKey);
+                                        });
+                                        setSheetState(() {});
+                                      },
+                                      icon: const Icon(
+                                        Icons.delete_outline_rounded,
+                                        color: Color(0xFFDC2626),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              if (recipientPhotoUrl != null) ...[
+                                const SizedBox(height: 8.0),
+                                Wrap(
+                                  spacing: 8.0,
+                                  children: [
+                                    ChoiceChip(
+                                      label: const Text('Original'),
+                                      selected:
+                                          recipientPhotoUrl ==
+                                          _greetingOriginalPhotosByTemplate[greetingPhotoKey],
+                                      onSelected: (_) {
+                                        final original =
+                                            _greetingOriginalPhotosByTemplate[greetingPhotoKey];
+                                        if (original == null) return;
+                                        setState(() {
+                                          _greetingPhotosByTemplate[greetingPhotoKey] =
+                                              original;
+                                        });
+                                        setSheetState(() {});
+                                      },
+                                    ),
+                                    if (_greetingCutoutPhotosByTemplate[greetingPhotoKey] !=
+                                        null)
+                                      ChoiceChip(
+                                        label: const Text('Remove Background'),
+                                        selected:
+                                            recipientPhotoUrl ==
+                                            _greetingCutoutPhotosByTemplate[greetingPhotoKey],
+                                        onSelected: (_) {
+                                          final cutout =
+                                              _greetingCutoutPhotosByTemplate[greetingPhotoKey];
+                                          if (cutout == null) return;
+                                          setState(() {
+                                            _greetingPhotosByTemplate[greetingPhotoKey] =
+                                                cutout;
+                                          });
+                                          setSheetState(() {});
+                                        },
+                                      ),
+                                  ],
+                                ),
+                              ],
+                              const SizedBox(height: 12.0),
+                            ],
+
+                            if (greetingTextKeysOrder.isNotEmpty) ...[
+                              Container(
+                                key: const ValueKey(
+                                  'greeting_text_fields_section',
+                                ),
+                                margin: const EdgeInsets.only(bottom: 12.0),
+                                padding: const EdgeInsets.all(12.0),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(12.0),
+                                  border: Border.all(
+                                    color: const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    const Row(
+                                      children: [
+                                        Icon(
+                                          Icons.text_fields_rounded,
+                                          size: 16.0,
+                                          color: Color(0xFF6D28D9),
+                                        ),
+                                        SizedBox(width: 6.0),
+                                        Text(
+                                          'Greeting Text Details',
+                                          style: TextStyle(
+                                            fontSize: 13.0,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.textNavy,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 10.0),
+                                    for (final key
+                                        in greetingTextKeysOrder) ...[
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 8.0,
+                                        ),
+                                        child: TextField(
+                                          key: ValueKey(
+                                            'greeting_text_input_$key',
+                                          ),
+                                          controller:
+                                              greetingTextControllers[key],
+                                          keyboardType: TextInputType.multiline,
+                                          maxLines: null,
+                                          textInputAction:
+                                              TextInputAction.newline,
+                                          decoration: InputDecoration(
+                                            labelText:
+                                                greetingTextLabels[key] ??
+                                                'Text',
+                                            isDense: true,
+                                            filled: true,
+                                            fillColor: Colors.white,
+                                            contentPadding:
+                                                const EdgeInsets.symmetric(
+                                                  horizontal: 12.0,
+                                                  vertical: 10.0,
+                                                ),
+                                            border: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(10.0),
+                                              borderSide: const BorderSide(
+                                                color: Color(0xFFCBD5E1),
+                                              ),
+                                            ),
+                                          ),
+                                          onChanged: (value) {
+                                            greetingTextNotifier.value = {
+                                              ...greetingTextNotifier.value,
+                                              key: value,
+                                            };
+                                          },
+                                        ),
+                                      ),
+                                    ],
+                                    if (isGreeting) ...[
+                                      const SizedBox(height: 4.0),
+                                      Row(
+                                        children: [
+                                          const Text(
+                                            'Text size',
+                                            style: TextStyle(
+                                              fontSize: 12.0,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          Expanded(
+                                            child: Slider(
+                                              key: const ValueKey(
+                                                'greeting_text_size_slider',
+                                              ),
+                                              min: 0.6,
+                                              max: 1.8,
+                                              divisions: 12,
+                                              value: greetingTextScale
+                                                  .clamp(0.6, 1.8)
+                                                  .toDouble(),
+                                              onChanged: (value) =>
+                                                  setSheetState(() {
+                                                    greetingTextScale = value
+                                                        .clamp(0.6, 1.8)
+                                                        .toDouble();
+                                                  }),
+                                            ),
+                                          ),
+                                          Text(
+                                            '${(greetingTextScale.clamp(0.6, 1.8) * 100).round()}%',
+                                            style: const TextStyle(
+                                              fontSize: 11.0,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+
+                            // --- HORIZONTAL FRAME SELECTOR ---
+                            if (PosterFrames.list.isNotEmpty) ...[
+                              Builder(
+                                builder: (_) {
+                                  final allFrames = PosterFrames.list;
+                                  final personalFrames = allFrames
+                                      .where((f) => f.isPersonalFrame)
+                                      .toList();
+                                  final visibleFrames =
+                                      showOnlyPersonalFrames &&
+                                          personalFrames.isNotEmpty
+                                      ? personalFrames
+                                      : allFrames;
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'ફ્રેમ પસંદ કરો / Choose Frame:',
+                                        style: TextStyle(
+                                          fontSize: 13.0,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.textNavy,
+                                        ),
+                                      ),
+                                      if (personalFrames.isNotEmpty) ...[
+                                        const SizedBox(height: 6.0),
+                                        Wrap(
+                                          spacing: 8.0,
+                                          runSpacing: 6.0,
+                                          children: [
+                                            ChoiceChip(
+                                              label: const Text('All Frames'),
+                                              selected: !showOnlyPersonalFrames,
+                                              onSelected: (_) => setSheetState(
+                                                () => showOnlyPersonalFrames =
+                                                    false,
+                                              ),
+                                            ),
+                                            ChoiceChip(
+                                              label: Text(
+                                                'My Frames (${personalFrames.length})',
+                                              ),
+                                              selected: showOnlyPersonalFrames,
+                                              onSelected: (_) => setSheetState(
+                                                () => showOnlyPersonalFrames =
+                                                    true,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                      const SizedBox(height: 8.0),
+                                      SizedBox(
+                                        key: const ValueKey(
+                                          'sheet_frame_selector_list',
+                                        ),
+                                        height: 124.0,
+                                        child: ListView.separated(
+                                          scrollDirection: Axis.horizontal,
+                                          itemCount: visibleFrames.length,
+                                          separatorBuilder: (_, _) =>
+                                              const SizedBox(width: 8.0),
+                                          itemBuilder: (context, idx) {
+                                            final f = visibleFrames[idx];
+                                            final isSelected =
+                                                selectedFrameId == f.id;
+                                            return InkWell(
+                                              key: ValueKey(
+                                                'sheet_frame_option_${f.id}',
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(12.0),
+                                              onTap: () => setSheetState(() {
+                                                userHasPickedFrame = true;
+                                                selectedFrameId = f.id;
+                                                adjustFramePhoto = false;
+                                                photoTransform =
+                                                    const PosterPhotoTransform();
+                                                photoTransformNotifier.value =
+                                                    photoTransform;
+                                                framePhotoTransform =
+                                                    const PosterPhotoTransform();
+                                                framePhotoTransformNotifier
+                                                        .value =
+                                                    framePhotoTransform;
+                                              }),
+                                              child: AnimatedContainer(
+                                                duration: const Duration(
+                                                  milliseconds: 180,
+                                                ),
+                                                width: 86.0,
+                                                padding: const EdgeInsets.all(
+                                                  5.0,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: isSelected
+                                                      ? const Color(0xFFF3E8FF)
+                                                      : Colors.white,
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                        12.0,
+                                                      ),
+                                                  border: Border.all(
+                                                    color: isSelected
+                                                        ? const Color(
+                                                            0xFF6D28D9,
+                                                          )
+                                                        : const Color(
+                                                            0xFFE2E8F0,
+                                                          ),
+                                                    width: isSelected
+                                                        ? 2.0
+                                                        : 1.0,
+                                                  ),
+                                                ),
+                                                child: Column(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  children: [
+                                                    Stack(
+                                                      clipBehavior: Clip.none,
+                                                      children: [
+                                                        Container(
+                                                          width: 48.0,
+                                                          height: 64.0,
+                                                          decoration: BoxDecoration(
+                                                            color: f
+                                                                .previewColor
+                                                                .withValues(
+                                                                  alpha: 0.14,
+                                                                ),
+                                                            borderRadius:
+                                                                BorderRadius.circular(
+                                                                  8.0,
+                                                                ),
+                                                            border: Border.all(
+                                                              color: f
+                                                                  .previewColor
+                                                                  .withValues(
+                                                                    alpha: 0.6,
+                                                                  ),
+                                                              width: 1.2,
+                                                            ),
+                                                          ),
+                                                          child: ClipRRect(
+                                                            borderRadius:
+                                                                BorderRadius.circular(
+                                                                  7.0,
+                                                                ),
+                                                            child: FrameThumbnailPreview(
+                                                              frame: f,
+                                                              user:
+                                                                  _currentUser,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        if (f.isPersonalFrame)
+                                                          Positioned(
+                                                            top: -4.0,
+                                                            left: -4.0,
+                                                            child: Container(
+                                                              padding:
+                                                                  const EdgeInsets.symmetric(
+                                                                    horizontal:
+                                                                        4.0,
+                                                                    vertical:
+                                                                        1.0,
+                                                                  ),
+                                                              decoration: BoxDecoration(
+                                                                color:
+                                                                    const Color(
+                                                                      0xFF2563EB,
+                                                                    ),
+                                                                borderRadius:
+                                                                    BorderRadius.circular(
+                                                                      6.0,
+                                                                    ),
+                                                              ),
+                                                              child: const Text(
+                                                                'Personal',
+                                                                style: TextStyle(
+                                                                  fontSize: 7.5,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w700,
+                                                                  color: Colors
+                                                                      .white,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                      ],
+                                                    ),
+                                                    const SizedBox(height: 4.0),
+                                                    Text(
+                                                      f.name,
+                                                      maxLines: 2,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: TextStyle(
+                                                        fontSize: 10.0,
+                                                        height: 1.15,
+                                                        fontWeight: isSelected
+                                                            ? FontWeight.w800
+                                                            : FontWeight.w600,
+                                                        color: isSelected
+                                                            ? const Color(
+                                                                0xFF6D28D9,
+                                                              )
+                                                            : const Color(
+                                                                0xFF475569,
+                                                              ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                },
+                              ),
+                            ],
+                          ],
+
+                          const SizedBox(height: 16.0),
+
+                          // --- ACTION BUTTONS (WhatsApp Share & Download) ---
+                          Row(
+                            children: [
+                              // 🟢 WhatsApp Share Button
+                              Expanded(
+                                child: ElevatedButton.icon(
+                                  key: const ValueKey(
+                                    'sheet_whatsapp_share_btn',
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF25D366),
+                                    foregroundColor: Colors.white,
+                                    elevation: 2.0,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 12.0,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12.0),
+                                    ),
+                                  ),
+                                  icon: isSharingPoster
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.share_rounded,
+                                          size: 18.0,
+                                        ),
+                                  label: Text(
+                                    isSharingPoster
+                                        ? 'શેર થઈ રહ્યું છે...'
+                                        : 'વોટ્સએપ શેર',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  onPressed: (isSharingPoster || isSavingPoster)
+                                      ? null
+                                      : () => sharePoster(ctx, setSheetState),
                                 ),
                               ),
                               const SizedBox(width: 10.0),
+
+                              // 🟣 Download Poster Button
                               Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      '${_currentUser?.effectiveDisplayName ?? 'રાહુલ શર્મા'} (સરપંચ શ્રી)',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 12.0,
-                                        fontWeight: FontWeight.w700,
-                                        color: Color(0xFF1E293B),
-                                      ),
+                                child: ElevatedButton.icon(
+                                  key: const ValueKey(
+                                    'sheet_download_poster_btn',
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF6D28D9),
+                                    foregroundColor: Colors.white,
+                                    elevation: 2.0,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 12.0,
                                     ),
-                                    Text(
-                                      _currentUser?.villageCity ??
-                                          'પાલનપુર ગ્રામ પંચાયત',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w500,
-                                        color: Color(0xFF64748B),
-                                      ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12.0),
                                     ),
-                                  ],
+                                  ),
+                                  icon: isSavingPoster
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.download_rounded,
+                                          size: 18.0,
+                                        ),
+                                  label: Text(
+                                    isSavingPoster
+                                        ? 'સાચવી રહ્યું છે...'
+                                        : isAnnouncement
+                                        ? 'પરિપત્ર ડાઉનલોડ'
+                                        : 'ડાઉનલોડ કરો',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  onPressed: isSavingPoster
+                                      ? null
+                                      : () => savePoster(ctx, setSheetState),
                                 ),
                               ),
-                              const SizedBox(width: 8.0),
-                              ElevatedButton.icon(
-                                icon: const Icon(
-                                  Icons.add_a_photo_rounded,
-                                  size: 14.0,
+                            ],
+                          ),
+                        ];
+
+                        if (isDesktopViewport(context)) {
+                          return DesktopStudioWorkspace(
+                            canvasPane: SingleChildScrollView(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 440.0,
                                 ),
-                                label: Text(
-                                  hasPhoto ? 'ફોટો બદલો' : 'ફોટો ઉમેરો',
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF2563EB),
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10.0,
-                                    vertical: 8.0,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8.0),
-                                  ),
-                                  elevation: 0,
-                                ),
-                                onPressed: () => _pickUserPhoto(setSheetState),
+                                child: posterCanvasWidget,
                               ),
+                            ),
+                            controlsPane: SingleChildScrollView(
+                              padding: const EdgeInsets.all(20.0),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: controlsWidgets,
+                              ),
+                            ),
+                          );
+                        }
+
+                        return ValueListenableBuilder<int>(
+                          valueListenable: canvasPointerCountNotifier,
+                          builder: (context, canvasPointerCount, sheetColumn) =>
+                              SingleChildScrollView(
+                                physics: canvasPointerCount > 0
+                                    ? const NeverScrollableScrollPhysics()
+                                    : const AlwaysScrollableScrollPhysics(),
+                                padding: const EdgeInsets.fromLTRB(
+                                  16.0,
+                                  12.0,
+                                  16.0,
+                                  24.0,
+                                ),
+                                child: sheetColumn,
+                              ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              posterCanvasWidget,
+                              const SizedBox(height: 12.0),
+                              ...controlsWidgets,
                             ],
                           ),
                         );
                       },
                     ),
-                    const SizedBox(height: 12.0),
-
-                    // Frame Selector Header
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'ફ્રેમ પસંદ કરો / Choose Frame:',
-                          style: TextStyle(
-                            fontSize: 13.0,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF1E293B),
-                          ),
-                        ),
-                        if (selectedFrameId == recommendedFrameId)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8.0,
-                              vertical: 2.0,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFEF3C7),
-                              borderRadius: BorderRadius.circular(8.0),
-                              border: Border.all(
-                                color: const Color(0xFFFDE68A),
-                              ),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.star_rounded,
-                                  size: 13.0,
-                                  color: Color(0xFFD97706),
-                                ),
-                                SizedBox(width: 3.0),
-                                Text(
-                                  'શ્રેષ્ઠ મેળ ખાતી ભલામણ',
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFFB45309),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8.0),
-
-                    // Horizontal Frame Thumbnails
-                    SizedBox(
-                      height: 80.0,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: availableFrames.length,
-                        separatorBuilder: (context, index) =>
-                            const SizedBox(width: 8.0),
-                        itemBuilder: (context, idx) {
-                          final f = availableFrames[idx];
-                          final isSelected = (selectedFrameId == f.id);
-                          final isRec = f.id == recommendedFrameId;
-
-                          return InkWell(
-                            key: ValueKey('frame_pick_${f.id}'),
-                            borderRadius: BorderRadius.circular(12.0),
-                            onTap: () {
-                              setSheetState(() {
-                                selectedFrameId = f.id;
-                              });
-                            },
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
-                              width: 76.0,
-                              padding: const EdgeInsets.all(4.0),
-                              decoration: BoxDecoration(
-                                color: isSelected
-                                    ? const Color(0xFFF3E8FF)
-                                    : Colors.white,
-                                borderRadius: BorderRadius.circular(12.0),
-                                border: Border.all(
-                                  color: isSelected
-                                      ? const Color(0xFF7C3AED)
-                                      : (isRec
-                                            ? const Color(0xFFF59E0B)
-                                            : const Color(0xFFE2E8F0)),
-                                  width: isSelected ? 2.0 : (isRec ? 1.5 : 1.0),
-                                ),
-                                boxShadow: [
-                                  if (isSelected)
-                                    BoxShadow(
-                                      color: const Color(0xFF7C3AED)
-                                          .withValues(alpha: 0.20),
-                                      blurRadius: 6.0,
-                                      offset: const Offset(0, 2),
-                                    ),
-                                ],
-                              ),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Stack(
-                                    clipBehavior: Clip.none,
-                                    children: [
-                                      Container(
-                                        width: 32.0,
-                                        height: 32.0,
-                                        decoration: BoxDecoration(
-                                          color: f.previewColor.withValues(
-                                            alpha: 0.20,
-                                          ),
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: f.previewColor,
-                                            width: 1.5,
-                                          ),
-                                        ),
-                                        child: Center(
-                                          child: Icon(
-                                            Icons.crop_original_rounded,
-                                            size: 16.0,
-                                            color: f.previewColor,
-                                          ),
-                                        ),
-                                      ),
-                                      if (isRec)
-                                        Positioned(
-                                          top: -4.0,
-                                          right: -4.0,
-                                          child: Container(
-                                            padding: const EdgeInsets.all(2.0),
-                                            decoration: const BoxDecoration(
-                                              color: Color(0xFFF59E0B),
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: const Icon(
-                                              Icons.star_rounded,
-                                              size: 10.0,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 4.0),
-                                  Text(
-                                    f.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 9.5,
-                                      fontWeight: isSelected
-                                          ? FontWeight.w800
-                                          : FontWeight.w600,
-                                      color: isSelected
-                                          ? const Color(0xFF6D28D9)
-                                          : const Color(0xFF475569),
-                                    ),
-                                  ),
-                                  if (isRec)
-                                    const Text(
-                                      '⭐ ભલામણ',
-                                      style: TextStyle(
-                                        fontSize: 8.0,
-                                        fontWeight: FontWeight.w700,
-                                        color: Color(0xFFD97706),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-
-                  const SizedBox(height: 16.0),
-
-                  // --- ACTION BUTTONS (WhatsApp Share & Download) ---
-                  Row(
-                    children: [
-                      // 🟢 WhatsApp Share Button
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          key: const ValueKey('sheet_whatsapp_share_btn'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF25D366),
-                            foregroundColor: Colors.white,
-                            elevation: 2.0,
-                            padding: const EdgeInsets.symmetric(vertical: 12.0),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12.0),
-                            ),
-                          ),
-                          icon: const Icon(Icons.share_rounded, size: 18.0),
-                          label: const Text(
-                            'વોટ્સએપ શેર',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                          onPressed: () {
-                            Navigator.of(ctx).pop();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.check_circle_rounded,
-                                      color: Colors.white,
-                                      size: 20,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        'શુભ ${_currentFestival.name}! વોટ્સએપ પર શેરિંગ તૈયાર છે.',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                backgroundColor: const Color(0xFF16A34A),
-                                behavior: SnackBarBehavior.floating,
-                                duration: const Duration(seconds: 3),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 10.0),
-
-                      // 🟣 Download Poster Button
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          key: const ValueKey('sheet_download_poster_btn'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF6D28D9),
-                            foregroundColor: Colors.white,
-                            elevation: 2.0,
-                            padding: const EdgeInsets.symmetric(vertical: 12.0),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12.0),
-                            ),
-                          ),
-                          icon: isSavingPoster
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.download_rounded, size: 18.0),
-                          label: Text(
-                            isSavingPoster
-                                ? 'સાચવી રહ્યું છે...'
-                                : isAnnouncement
-                                ? 'પરિપત્ર ડાઉનલોડ'
-                                : 'ડાઉનલોડ કરો',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                          onPressed: isSavingPoster
-                              ? null
-                              : () => savePoster(ctx, setSheetState),
-                        ),
-                      ),
-                    ],
                   ),
-                ],
-              ),
+                );
+              },
             ),
-          );
-        },
-      ),
-    );
-  }
-
-  void _showNotificationsSheet(BuildContext context) {
-    final s =
-        LocaleScope.maybeOf(context)?.strings ??
-        AppStrings.of(AppStrings.defaultLanguageCode);
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 20.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    s.notificationsTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 18.0,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textNavy,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.of(ctx).pop(),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20.0),
-            Container(
-              padding: const EdgeInsets.all(16.0),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(16.0),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10.0),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFEDE9FE),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.celebration_rounded,
-                      color: Color(0xFF6D28D9),
-                      size: 24.0,
-                    ),
-                  ),
-                  const SizedBox(width: 14.0),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${_currentFestival.name} Poster Collection is Live!',
-                          style: const TextStyle(
-                            fontSize: 14.0,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textNavy,
-                          ),
-                        ),
-                        const SizedBox(height: 4.0),
-                        Text(
-                          'Create customized banners for ${_currentFestival.name} now.',
-                          style: const TextStyle(
-                            fontSize: 12.0,
-                            color: Color(0xFF64748B),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24.0),
-          ],
+          ),
         ),
       ),
     );
@@ -1327,79 +2551,62 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
     final s =
         LocaleScope.maybeOf(context)?.strings ??
         AppStrings.of(AppStrings.defaultLanguageCode);
-    final isDesktop = MediaQuery.of(context).size.width >= 768;
+    final isDesktop = isDesktopViewport(context);
+    final isTablet = MediaQuery.of(context).size.width >= 768;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
-      body: SafeArea(
-        child: Column(
-          children: [
-            // Top Header
-            _buildTopHeader(context, s),
+      body: DesktopNavigationShell(
+        selectedIndex: 0,
+        uniqueId: _currentUser?.uniqueId,
+        maxContentWidth: 1180.0,
+        body: SafeArea(
+          child: Column(
+            children: [
+              // Top Header
+              _buildTopHeader(context, s),
 
-            // Scrollable Content
-            Expanded(
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: isDesktop ? 600.0 : double.infinity,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const SizedBox(height: 8.0),
+              // Scrollable Content
+              Expanded(
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: isDesktop
+                            ? 1120.0
+                            : (isTablet ? 600.0 : double.infinity),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SizedBox(height: 8.0),
 
-                          // Breadcrumb
-                          _buildBreadcrumb(s),
+                            // Breadcrumb
+                            _buildBreadcrumb(s),
 
-                          const SizedBox(height: 14.0),
+                            const SizedBox(height: 14.0),
 
-                          // Hero Celebration Banner
-                          _buildHeroBanner(context, s),
+                            const SizedBox(height: 8.0),
 
-                          const SizedBox(height: 24.0),
+                            // Create Festival Posts Header & 2-Col Grid
+                            _buildPosterCollectionSection(context, s),
 
-                          // Create Festival Posts Header & 2-Col Grid
-                          _buildPosterCollectionSection(context, s),
-
-                          const SizedBox(height: 24.0),
-
-                          // Popular Design Styles
-                          _buildDesignStylesSection(s),
-
-                          const SizedBox(height: 20.0),
-
-                          // Create Your Own Festival Post
-                          _buildCreateYourOwnCard(context, s),
-
-                          const SizedBox(height: 24.0),
-
-                          // Bottom village silhouette watermark
-                          Center(
-                            child: Image.asset(
-                              AppAssets.villageSilhouette,
-                              height: 48.0,
-                              fit: BoxFit.contain,
-                              opacity: const AlwaysStoppedAnimation(0.28),
-                            ),
-                          ),
-
-                          const SizedBox(height: 16.0),
-                        ],
+                            const SizedBox(height: 16.0),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
 
-            // Bottom Navigation Bar
-            _buildBottomNavBar(context, s),
-          ],
+              // Bottom Navigation Bar
+              _buildBottomNavBar(context, s),
+            ],
+          ),
         ),
       ),
     );
@@ -1478,39 +2685,20 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
             ),
           ),
 
-          // Notification Bell with red badge
-          IconButton(
-            key: const ValueKey('festival_detail_notification_button'),
-            icon: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                const Icon(
-                  Icons.notifications_none_rounded,
-                  color: Color(0xFF1E293B),
-                  size: 24.0,
-                ),
-                Positioned(
-                  top: -2,
-                  right: -1,
-                  child: Container(
-                    width: 8.5,
-                    height: 8.5,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFEF4444),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ),
-              ],
+          Flexible(
+            fit: FlexFit.loose,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 165.0),
+              child: const AccountPlanChip(compact: true),
             ),
-            onPressed: () => _showNotificationsSheet(context),
           ),
+          const SizedBox(width: 8.0),
 
           // User Profile Avatar
           GestureDetector(
             key: const ValueKey('festival_detail_profile_avatar'),
             onTap: () {
-              Navigator.of(context).pushNamed(AppRoutes.profileSetup);
+              Navigator.of(context).pushNamed(AppRoutes.profile);
             },
             child: Container(
               padding: const EdgeInsets.all(1.5),
@@ -1565,7 +2753,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
   }
 
   // 3. Hero Celebration Banner
-  Widget _buildHeroBanner(BuildContext context, AppStrings s) {
+  Widget buildHeroBanner(BuildContext context, AppStrings s) {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -1610,7 +2798,9 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                   topRight: Radius.circular(20.0),
                   bottomRight: Radius.circular(20.0),
                 ),
-                child: (_currentFestival.heroBannerAsset?.isNotEmpty == true)
+                child:
+                    (_currentFestival.heroBannerAsset?.isNotEmpty == true &&
+                        !isVideoMediaUrl(_currentFestival.heroBannerAsset!))
                     ? _buildAdaptiveImage(
                         _currentFestival.heroBannerAsset!,
                         fit: BoxFit.cover,
@@ -1942,20 +3132,34 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
         ),
         const SizedBox(height: 12.0),
 
-        // 2-Column Grid of 4 Poster Cards
-        GridView.builder(
-          physics: const NeverScrollableScrollPhysics(),
-          shrinkWrap: true,
-          itemCount: templates.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            crossAxisSpacing: 10.0,
-            mainAxisSpacing: 10.0,
-            childAspectRatio: 0.95,
-          ),
-          itemBuilder: (context, index) {
-            final template = templates[index];
-            return _buildPosterCard(context, template);
+        // Keep every template card at the same 1.5:2 poster ratio.
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final columnCount = responsiveGridColumns(
+              context,
+              mobile: 2,
+              desktop: 4,
+              wideDesktop: 5,
+            );
+            const spacing = 10.0;
+            final tileWidth =
+                (constraints.maxWidth - (spacing * (columnCount - 1))) /
+                columnCount;
+
+            return Wrap(
+              spacing: spacing,
+              runSpacing: spacing,
+              children: [
+                for (final template in templates)
+                  SizedBox(
+                    width: tileWidth,
+                    child: AspectRatio(
+                      aspectRatio: 1.5 / 2.0,
+                      child: _buildPosterCard(context, template),
+                    ),
+                  ),
+              ],
+            );
           },
         ),
       ],
@@ -1966,461 +3170,236 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
     BuildContext context,
     FestivalPosterTemplate template,
   ) {
-    return InkWell(
-      key: ValueKey('poster_card_${template.id}'),
-      borderRadius: BorderRadius.circular(14.0),
-      onTap: () => _showPosterCustomizationSheet(context, template: template),
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14.0),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.06),
-              blurRadius: 8.0,
-              offset: const Offset(0, 3.0),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(14.0),
-          child: Container(
-            color: const Color(0xFFF8FAFC),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                // Full Uncropped Poster Graphic Asset
-                _buildAdaptiveImage(
-                  template.imageAsset,
-                  fit: BoxFit.contain,
-                fallback: Container(
-                  color: const Color(0xFFEDE9FE),
-                  alignment: Alignment.center,
-                  child: Text(
-                    template.title,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 12.0,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF6D28D9),
-                    ),
-                  ),
-                ),
-              ),
-
-              // If has recommended frame, show gold badge
-              if (template.recommendedFrameId != null &&
-                  template.recommendedFrameId!.isNotEmpty)
-                Positioned(
-                  top: 8.0,
-                  left: 8.0,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6.0,
-                      vertical: 2.0,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFD97706),
-                      borderRadius: BorderRadius.circular(6.0),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.2),
-                          blurRadius: 3,
-                          offset: const Offset(0, 1),
-                        ),
-                      ],
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.star_rounded, size: 10, color: Colors.white),
-                        SizedBox(width: 2),
-                        Text(
-                          'ભલામણ',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 9.0,
-                            fontWeight: FontWeight.w800,
+    return RepaintBoundary(
+      child: InkWell(
+        key: ValueKey('poster_card_${template.id}'),
+        borderRadius: BorderRadius.circular(14.0),
+        onTap: () => _openPosterCustomization(context, template),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14.0),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14.0),
+            child: Container(
+              color: const Color(0xFFF8FAFC),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Full Uncropped Poster Graphic Asset (or Video Placeholder)
+                  if (template.isVideo)
+                    Positioned.fill(
+                      child: Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Color(0xFF1E1B4B),
+                              Color(0xFF4C1D95),
+                              Color(0xFF7C3AED),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                ),
-
-              // Bottom right circular white button with purple forward arrow
-              Positioned(
-                bottom: 8.0,
-                right: 8.0,
-                child: Container(
-                  width: 22.0,
-                  height: 22.0,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.18),
-                        blurRadius: 4.0,
-                        offset: const Offset(0, 1.5),
-                      ),
-                    ],
-                  ),
-                  child: const Center(
-                    child: Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 13.0,
-                      color: Color(0xFF6D28D9),
-                    ),
-                  ),
-                ),
-              ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // 6. Popular Design Styles
-  Widget _buildDesignStylesSection(AppStrings s) {
-    final styles = _festivalService.getDesignStyles();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Section Header
-        Row(
-          children: [
-            Container(
-              width: 4.0,
-              height: 16.0,
-              decoration: BoxDecoration(
-                color: const Color(0xFF7C3AED),
-                borderRadius: BorderRadius.circular(2.0),
-              ),
-            ),
-            const SizedBox(width: 8.0),
-            Expanded(
-              child: Text(
-                s.popularDesignStylesTitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 16.0,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF1E293B),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12.0),
-
-        // 4 Horizontal Style Cards
-        SizedBox(
-          height: 84.0,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: styles.length,
-            separatorBuilder: (context, index) => const SizedBox(width: 10.0),
-            itemBuilder: (context, index) {
-              final style = styles[index];
-              final isSelected = _selectedStyleFilter == style.id;
-
-              return InkWell(
-                key: ValueKey('style_card_${style.id}'),
-                borderRadius: BorderRadius.circular(12.0),
-                onTap: () {
-                  setState(() {
-                    if (_selectedStyleFilter == style.id) {
-                      _selectedStyleFilter = null; // deselect
-                    } else {
-                      _selectedStyleFilter = style.id;
-                    }
-                  });
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: 96.0,
-                  padding: const EdgeInsets.all(5.0),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12.0),
-                    border: Border.all(
-                      color: isSelected
-                          ? const Color(0xFF7C3AED)
-                          : const Color(0xFFE2E8F0),
-                      width: isSelected ? 1.8 : 1.0,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: isSelected
-                            ? const Color(0xFF7C3AED).withValues(alpha: 0.18)
-                            : Colors.black.withValues(alpha: 0.04),
-                        blurRadius: isSelected ? 8.0 : 4.0,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8.0),
-                        child: Image.asset(
-                          style.imageAsset,
-                          height: 42.0,
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) =>
-                              Container(
-                                height: 42.0,
-                                color: const Color(0xFFEDE9FE),
-                                child: const Icon(
-                                  Icons.style_rounded,
-                                  size: 20.0,
-                                  color: Color(0xFF7C3AED),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.2),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.6),
+                                  width: 1.5,
                                 ),
                               ),
+                              child: const Icon(
+                                Icons.play_arrow_rounded,
+                                color: Colors.white,
+                                size: 32,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.45),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Text(
+                                'VIDEO • FRAME ONLY',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.4,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 5.0),
-                      Text(
-                        style.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 10.0,
-                          fontWeight: isSelected
-                              ? FontWeight.w800
-                              : FontWeight.w600,
-                          color: isSelected
-                              ? const Color(0xFF6D28D9)
-                              : const Color(0xFF334155),
+                    )
+                  else
+                    Positioned.fill(
+                      child: FittedBox(
+                        fit: BoxFit.contain,
+                        child: _buildAdaptiveImage(
+                          template.imageAsset,
+                          fit: BoxFit.contain,
+                          cacheWidth: 420,
+                          fallback: Container(
+                            color: const Color(0xFFEDE9FE),
+                            alignment: Alignment.center,
+                            child: Text(
+                              template.title,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 12.0,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF6D28D9),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ],
+                    ),
+
+                  if (template.isLocked)
+                    const Positioned(
+                      top: 8.0,
+                      right: 8.0,
+                      child: VipLockBadge(compact: true),
+                    ),
+
+                  // If has recommended frame, show gold badge
+                  if (template.recommendedFrameId != null &&
+                      template.recommendedFrameId!.isNotEmpty)
+                    Positioned(
+                      top: 8.0,
+                      left: 8.0,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6.0,
+                          vertical: 2.0,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD97706),
+                          borderRadius: BorderRadius.circular(6.0),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.2),
+                              blurRadius: 3,
+                              offset: const Offset(0, 1),
+                            ),
+                          ],
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.star_rounded,
+                              size: 10,
+                              color: Colors.white,
+                            ),
+                            SizedBox(width: 2),
+                            Text(
+                              'ભલામણ',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 9.0,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                  // Bottom right circular white button with purple forward arrow
+                  Positioned(
+                    bottom: 8.0,
+                    right: 8.0,
+                    child: Container(
+                      width: 22.0,
+                      height: 22.0,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.18),
+                            blurRadius: 4.0,
+                            offset: const Offset(0, 1.5),
+                          ),
+                        ],
+                      ),
+                      child: const Center(
+                        child: Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 13.0,
+                          color: Color(0xFF6D28D9),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              );
-            },
+                ],
+              ),
+            ),
           ),
         ),
-      ],
-    );
-  }
-
-  // 7. Create Your Own Festival Post Card
-  Widget _buildCreateYourOwnCard(BuildContext context, AppStrings s) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 14.0),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16.0),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10.0,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          // Artist palette graphic
-          Container(
-            width: 44.0,
-            height: 44.0,
-            decoration: BoxDecoration(
-              color: const Color(0xFFF3E8FF),
-              borderRadius: BorderRadius.circular(12.0),
-            ),
-            padding: const EdgeInsets.all(5.0),
-            child: const Icon(
-              Icons.palette_rounded,
-              color: Color(0xFF7C3AED),
-              size: 26.0,
-            ),
-          ),
-          const SizedBox(width: 12.0),
-
-          // Titles
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  s.createYourOwnTitle,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF1E293B),
-                  ),
-                ),
-                const SizedBox(height: 2.0),
-                Text(
-                  s.createYourOwnSubtitle,
-                  style: const TextStyle(
-                    fontSize: 10.8,
-                    height: 1.3,
-                    color: Color(0xFF64748B),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8.0),
-
-          // Start Now button
-          ElevatedButton(
-            key: const ValueKey('start_now_button'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF6D28D9),
-              foregroundColor: Colors.white,
-              elevation: 2.0,
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12.0,
-                vertical: 9.0,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16.0),
-              ),
-            ),
-            onPressed: () {
-              final project =
-                  PosterTemplateProject.createDefaultNavratriProject(
-                    templateId: 'festival_${_currentFestival.id}',
-                    imageAsset: _currentFestival.imageAsset,
-                    title: _currentFestival.name,
-                  );
-              Navigator.of(context)
-                  .pushNamed(AppRoutes.posterEditor, arguments: project);
-            },
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  s.startNowButton,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(width: 3.0),
-                const Icon(Icons.arrow_forward_rounded, size: 13.0),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
 
-  // 8. Bottom Navigation Bar
+  // Bottom Navigation Bar
   Widget _buildBottomNavBar(BuildContext context, AppStrings s) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: Color(0xFFE2E8F0), width: 0.8)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 6.0),
-      child: Row(
-        children: [
-          Expanded(
-            child: _buildBottomNavItem(
-              index: 0,
-              icon: Icons.home_outlined,
-              activeIcon: Icons.home_rounded,
-              label: s.navHome,
-              isActive: true,
-              onTap: () {
-                Navigator.of(context).pushReplacementNamed(AppRoutes.home);
-              },
-            ),
-          ),
-          Expanded(
-            child: _buildBottomNavItem(
-              index: 2,
-              icon: Icons.grid_view_outlined,
-              activeIcon: Icons.grid_view_rounded,
-              label: s.navTemplates,
-              onTap: _scrollToPosterGrid,
-            ),
-          ),
-          Expanded(
-            child: _buildBottomNavItem(
-              index: 3,
-              icon: Icons.image_outlined,
-              activeIcon: Icons.image_rounded,
-              label: s.navMyDesigns,
-              onTap: () {
-                Navigator.of(context).pushNamed(AppRoutes.myDesigns);
-              },
-            ),
-          ),
-          Expanded(
-            child: _buildBottomNavItem(
-              index: 4,
-              icon: Icons.person_outline_rounded,
-              activeIcon: Icons.person_rounded,
-              label: s.navProfile,
-              onTap: () {
-                Navigator.of(context).pushNamed(AppRoutes.profile);
-              },
-            ),
-          ),
-        ],
-      ),
+    return PanchayatBottomNavBar(
+      selectedIndex: 0,
+      uniqueId: _currentUser?.uniqueId,
+      onTapOverride: (index) {
+        if (index == 0) {
+          Navigator.of(context)
+              .pushNamedAndRemoveUntil(AppRoutes.festivals, (route) => false);
+        } else if (index == 2) {
+          showBuyFramesSheet(context, uniqueId: _currentUser?.uniqueId);
+        } else if (index == 3) {
+          Navigator.of(context).pushNamed(AppRoutes.myDesigns);
+        } else if (index == 4) {
+          Navigator.of(context).pushNamed(AppRoutes.profile);
+        }
+      },
     );
   }
+}
 
-  Widget _buildBottomNavItem({
-    required int index,
-    required IconData icon,
-    required IconData activeIcon,
-    required String label,
-    required VoidCallback onTap,
-    bool isActive = false,
-  }) {
-    const activeColor = Color(0xFF6D28D9);
-    const inactiveColor = Color(0xFF64748B);
+class _CustomizerLifecycleHost extends StatefulWidget {
+  const _CustomizerLifecycleHost({
+    required this.onDispose,
+    required this.child,
+  });
 
-    return InkWell(
-      borderRadius: BorderRadius.circular(16.0),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 2.0, vertical: 4.0),
-        decoration: BoxDecoration(
-          color: isActive ? const Color(0xFFEDE9FE) : Colors.transparent,
-          borderRadius: BorderRadius.circular(16.0),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              isActive ? activeIcon : icon,
-              color: isActive ? activeColor : inactiveColor,
-              size: 20.0,
-            ),
-            const SizedBox(height: 2.0),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 10.0,
-                fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                color: isActive ? activeColor : inactiveColor,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  final VoidCallback onDispose;
+  final Widget child;
+
+  @override
+  State<_CustomizerLifecycleHost> createState() =>
+      _CustomizerLifecycleHostState();
+}
+
+class _CustomizerLifecycleHostState extends State<_CustomizerLifecycleHost> {
+  @override
+  void dispose() {
+    widget.onDispose();
+    super.dispose();
   }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
