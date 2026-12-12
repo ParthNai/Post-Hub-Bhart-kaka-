@@ -489,7 +489,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
       _greetingTemplateDetails['path:${_normalizeGreetingPath(path)}'] =
           details;
     }
-    if (rawGreetingId.isNotEmpty) {
+    if (imageId.isEmpty && path.isEmpty && rawGreetingId.isNotEmpty) {
       _greetingTemplateDetails['greeting:$rawGreetingId'] = details;
     }
   }
@@ -508,13 +508,17 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
       final byId = _greetingTemplateDetails['id:$imageId'];
       if (byId != null) return byId;
     }
-    final byPath =
-        _greetingTemplateDetails['path:${_normalizeGreetingPath(template.imageAsset)}'];
-    if (byPath != null) return byPath;
-    final gId =
-        (template.greetingId ?? _currentFestival.greetingId)?.trim() ?? '';
-    if (gId.isNotEmpty) {
-      return _greetingTemplateDetails['greeting:$gId'];
+    final normalizedPath = _normalizeGreetingPath(template.imageAsset);
+    if (normalizedPath.isNotEmpty) {
+      final byPath = _greetingTemplateDetails['path:$normalizedPath'];
+      if (byPath != null) return byPath;
+    }
+    if (imageId.isEmpty && normalizedPath.isEmpty) {
+      final gId =
+          (template.greetingId ?? _currentFestival.greetingId)?.trim() ?? '';
+      if (gId.isNotEmpty) {
+        return _greetingTemplateDetails['greeting:$gId'];
+      }
     }
     return null;
   }

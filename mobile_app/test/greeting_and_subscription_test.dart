@@ -358,6 +358,149 @@ void main() {
       expect(find.byType(TextField), findsOneWidget);
       expect(find.text('Name'), findsNothing);
     });
+
+    testWidgets('second greeting template does not inherit first template cached regions', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final localeCtrl = LocaleController(initialLanguage: 'en');
+      const greetingFestival = FestivalItem(
+        id: 'greeting_g_multi',
+        greetingId: 'g_multi',
+        name: 'Multi Greeting',
+        nameGu: 'શુભેચ્છા',
+        nameHi: 'शुभकामनाएं',
+        dateDisplay: 'Greeting',
+        category: 'greetings',
+        categoryName: 'Greetings',
+        imageAsset: '',
+        isEditable: true,
+        posterTemplates: [
+          FestivalPosterTemplate(
+            id: 'greeting_t1',
+            title: 'Card 1',
+            imageAsset: '/uploaded/greetings/card1.png',
+            greetingId: 'g_multi',
+            imageId: 'img_1',
+            regions: [
+              {
+                'id': 'r1_photo',
+                'type': 'image',
+                'x': 10,
+                'y': 10,
+                'width': 25,
+                'height': 25,
+              },
+              {
+                'id': 'r1_text',
+                'type': 'text',
+                'variableName': 'postText',
+                'title': 'Message 1',
+                'defaultText': 'First Card',
+                'x': 10,
+                'y': 50,
+                'width': 70,
+                'height': 10,
+              },
+            ],
+          ),
+          FestivalPosterTemplate(
+            id: 'greeting_t2',
+            title: 'Card 2',
+            imageAsset: '/uploaded/greetings/card2.png',
+            greetingId: 'g_multi',
+            imageId: 'img_2',
+            regions: [
+              {
+                'id': 'r2_photo',
+                'type': 'image',
+                'x': 20,
+                'y': 20,
+                'width': 30,
+                'height': 30,
+              },
+              {
+                'id': 'r2_text',
+                'type': 'text',
+                'variableName': 'postText',
+                'title': 'Message 2',
+                'defaultText': 'Second Card',
+                'x': 15,
+                'y': 60,
+                'width': 70,
+                'height': 10,
+              },
+            ],
+          ),
+        ],
+      );
+
+      final mockClient = MockClient((request) async {
+        if (request.url.path == '/api/imageeditor') {
+          return http.Response(
+            jsonEncode({
+              'status': 200,
+              'data': {
+                '_id': 'img_1',
+                'greetingId': 'g_multi',
+                'path': '/uploaded/greetings/card1.png',
+                'regions': [
+                  {
+                    'id': 'r1_photo',
+                    'type': 'image',
+                    'x': 10,
+                    'y': 10,
+                    'width': 25,
+                    'height': 25,
+                  },
+                  {
+                    'id': 'r1_text',
+                    'type': 'text',
+                    'variableName': 'postText',
+                    'title': 'Message 1',
+                    'defaultText': 'First Card',
+                    'x': 10,
+                    'y': 50,
+                    'width': 70,
+                    'height': 10,
+                  },
+                ],
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'status': 404}), 404);
+      });
+
+      tester.view.physicalSize = const Size(1080, 2200);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        LocaleScope(
+          controller: localeCtrl,
+          child: MaterialApp(
+            home: FestivalDetailScreen(
+              festival: greetingFestival,
+              imageEditorClient: mockClient,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tap the SECOND template
+      await tester.tap(find.byKey(const ValueKey('poster_card_greeting_t2')));
+      await tester.pumpAndSettle();
+
+      // Second template must show ONLY its own 1 photo + 1 text (not template 1's)
+      expect(find.byKey(const ValueKey('greeting_recipient_photo_action')), findsOneWidget);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.byKey(const ValueKey('greeting_text_input_r2_text')), findsOneWidget);
+      expect(find.byKey(const ValueKey('greeting_text_input_r1_text')), findsNothing);
+    });
   });
 
   group('Unlimited Premium AccountStatus & WhatsApp ID resolution', () {
