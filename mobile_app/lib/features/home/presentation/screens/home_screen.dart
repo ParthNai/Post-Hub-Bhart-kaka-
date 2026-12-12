@@ -1,6 +1,10 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:panchayat_post/core/constants/app_assets.dart';
+import 'package:panchayat_post/core/widgets/panchayat_bottom_nav.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
+import 'package:panchayat_post/core/widgets/whatsapp_icon.dart';
 import 'package:panchayat_post/core/constants/app_colors.dart';
 import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
@@ -40,11 +44,7 @@ import 'package:panchayat_post/features/festivals/domain/models/festival_item.da
 /// 6. Fixed 5-Item Bottom Navigation Bar:
 ///    - Home (selected), Festivals, Templates, My Designs, Profile.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({
-    super.key,
-    this.authService,
-    this.initialTabIndex = 0,
-  });
+  const HomeScreen({super.key, this.authService, this.initialTabIndex = 0});
 
   final AuthService? authService;
   final int initialTabIndex;
@@ -56,7 +56,6 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   late final AuthService _authService;
   UserProfile? _currentUser;
-  late int _selectedNavIndex;
 
   final ScrollController _templatesScrollController = ScrollController();
   final PageController _heroPageController = PageController();
@@ -107,29 +106,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // Fallback popular templates matching horizontal cards in reference image
   final List<Map<String, String>> _defaultPopularTemplates = [
-    {
-      'title': 'Diwali Wishes',
-      'asset': AppAssets.homeFestivalDiwaliCard,
-    },
-    {
-      'title': 'Good Morning',
-      'asset': AppAssets.homeTemplateGoodMorning,
-    },
-    {
-      'title': 'Jai Hind',
-      'asset': AppAssets.homeFestivalIndependenceCard,
-    },
-    {
-      'title': 'Suvichar',
-      'asset': AppAssets.homeTemplateSuvichar,
-    },
+    {'title': 'Diwali Wishes', 'asset': AppAssets.homeFestivalDiwaliCard},
+    {'title': 'Good Morning', 'asset': AppAssets.homeTemplateGoodMorning},
+    {'title': 'Jai Hind', 'asset': AppAssets.homeFestivalIndependenceCard},
+    {'title': 'Suvichar', 'asset': AppAssets.homeTemplateSuvichar},
   ];
 
   @override
   void initState() {
     super.initState();
     _authService = widget.authService ?? AuthService();
-    _selectedNavIndex = widget.initialTabIndex;
     _loadUserProfile();
     _loadAdminContent();
     _startHeroAutoScroll();
@@ -214,9 +200,10 @@ class _HomeScreenState extends State<HomeScreen> {
       if (_heroPageController.hasClients) {
         final totalPages = _adminSliders.length;
         if (totalPages > 1) {
-          final nextPage = (_heroCurrentPage + 1) % totalPages;
+          final currentPage =
+              _heroPageController.page?.round() ?? _heroCurrentPage;
           _heroPageController.animateToPage(
-            nextPage,
+            currentPage + 1,
             duration: const Duration(milliseconds: 500),
             curve: Curves.easeInOut,
           );
@@ -234,44 +221,14 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _onNavTapped(int index) {
-    setState(() {
-      _selectedNavIndex = index;
-    });
-
-    if (index == 1) {
-      Navigator.of(context).pushNamed(AppRoutes.festivals).then((_) {
-        if (mounted) {
-          setState(() => _selectedNavIndex = 0);
-        }
-      });
-    } else if (index == 2) {
-      _showAllTemplatesLibrary(context);
-    } else if (index == 3) {
-      Navigator.of(context).pushNamed(AppRoutes.myDesigns).then((_) {
-        if (mounted) {
-          setState(() => _selectedNavIndex = 0);
-        }
-      });
-    } else if (index == 4) {
-      Navigator.of(context).pushNamed(AppRoutes.profile).then((_) {
-        if (mounted) {
-          setState(() => _selectedNavIndex = 0);
-        }
-      });
-    }
-  }
-
   void _openTemplateInEditor(String title, String asset) {
     final defaultProject = PosterTemplateProject.createDefaultNavratriProject(
       templateId: 'home_template_${title.toLowerCase().replaceAll(' ', '_')}',
       imageAsset: asset,
       title: title,
     );
-    Navigator.of(context).pushNamed(
-      AppRoutes.posterEditor,
-      arguments: defaultProject,
-    );
+    Navigator.of(context)
+        .pushNamed(AppRoutes.posterEditor, arguments: defaultProject);
   }
 
   void _showAllTemplatesLibrary(BuildContext context) {
@@ -333,8 +290,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (templates.isEmpty) {
                       return GridView.builder(
                         controller: scrollController,
-                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: responsiveGridColumns(
+                            context,
+                            mobile: 2,
+                            desktop: 3,
+                            wideDesktop: 4,
+                          ),
                           crossAxisSpacing: 12.0,
                           mainAxisSpacing: 12.0,
                           childAspectRatio: 0.82,
@@ -351,8 +313,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     }
                     return GridView.builder(
                       controller: scrollController,
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: responsiveGridColumns(
+                          context,
+                          mobile: 2,
+                          desktop: 3,
+                          wideDesktop: 4,
+                        ),
                         crossAxisSpacing: 12.0,
                         mainAxisSpacing: 12.0,
                         childAspectRatio: 0.82,
@@ -360,9 +327,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       itemCount: templates.length,
                       itemBuilder: (context, index) {
                         final item = templates[index];
-                        final imageUrl = AppConfigService.instance.resolveMediaUrl(
-                          item.thumbnailUrl ?? item.backgroundImageUrl,
-                        );
+                        final imageUrl = AppConfigService.instance
+                            .resolveMediaUrl(
+                              item.thumbnailUrl ?? item.backgroundImageUrl,
+                            );
                         return _buildTemplateItemInModal(
                           title: item.name,
                           imageUrl: imageUrl,
@@ -411,20 +379,29 @@ class _HomeScreenState extends State<HomeScreen> {
                       imageAsset,
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) => const Center(
-                        child: Icon(Icons.image_outlined, color: Color(0xFF94A3B8)),
+                        child: Icon(
+                          Icons.image_outlined,
+                          color: Color(0xFF94A3B8),
+                        ),
                       ),
                     )
                   : Image.network(
                       imageUrl ?? '',
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) => const Center(
-                        child: Icon(Icons.image_outlined, color: Color(0xFF94A3B8)),
+                        child: Icon(
+                          Icons.image_outlined,
+                          color: Color(0xFF94A3B8),
+                        ),
                       ),
                     ),
             ),
             Container(
               color: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 6.0),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 8.0,
+                vertical: 6.0,
+              ),
               child: Text(
                 title,
                 maxLines: 1,
@@ -501,7 +478,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 Navigator.of(ctx).pop();
                 _showAllTemplatesLibrary(context);
               },
-              child: const Text('Browse All Designs', style: TextStyle(fontWeight: FontWeight.w700)),
+              child: const Text(
+                'Browse All Designs',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
             ),
           ],
         ),
@@ -517,43 +497,47 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       backgroundColor: Colors.white,
-      body: SafeArea(
-        child: Column(
-          children: [
-            // 1. Compact Header: Logo ONLY on top-left, Profile Avatar ONLY on top-right
-            _buildTopHeader(),
+      body: DesktopNavigationShell(
+        selectedIndex: 0,
+        uniqueId: _currentUser?.uniqueId,
+        body: SafeArea(
+          child: Column(
+            children: [
+              // 1. Compact Header: Logo ONLY on top-left, Profile Avatar ONLY on top-right
+              _buildTopHeader(),
 
-            // Main Vertical Scrollable Content Area
-            Expanded(
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.only(bottom: 24.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 6.0),
+              // Main Vertical Scrollable Content Area
+              Expanded(
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.only(bottom: 24.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 6.0),
 
-                    // 2. Featured Festival Hero Banner & Carousel Dots
-                    _buildHeroFeaturedSection(),
+                      // 2. Featured Festival Hero Banner & Carousel Dots
+                      _buildHeroFeaturedSection(),
 
-                    // 3. Upcoming Festivals Section (Two-Column Grid)
-                    _buildUpcomingFestivalsSection(),
-                    const SizedBox(height: 24.0),
+                      // 3. Upcoming Festivals Section (Two-Column Grid)
+                      _buildUpcomingFestivalsSection(),
+                      const SizedBox(height: 24.0),
 
-                    // 4. Create Something New Section (Two Equal Action Tiles)
-                    _buildCreateSomethingNewSection(),
-                    const SizedBox(height: 24.0),
+                      // 4. Create Something New Section (Two Equal Action Tiles)
+                      _buildCreateSomethingNewSection(),
+                      const SizedBox(height: 24.0),
 
-                    // 5. Popular Templates Section (Horizontal List)
-                    _buildPopularTemplatesSection(),
-                  ],
+                      // 5. Popular Templates Section (Horizontal List)
+                      _buildPopularTemplatesSection(),
+                    ],
+                  ),
                 ),
               ),
-            ),
 
-            // 6. Fixed Bottom Navigation Bar (5 tabs)
-            _buildBottomNavigationBar(strings),
-          ],
+              // 6. Fixed Bottom Navigation Bar (5 tabs)
+              _buildBottomNavigationBar(strings),
+            ],
+          ),
         ),
       ),
     );
@@ -597,6 +581,17 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
+          IconButton(
+            key: const ValueKey('home_whatsapp_support'),
+            tooltip: 'WhatsApp Support',
+            onPressed: () => openWhatsAppSupport(
+              uniqueId: _currentUser?.uniqueId,
+              context: context,
+            ),
+            icon: const WhatsAppIcon(size: 30),
+            visualDensity: VisualDensity.compact,
+          ),
+
           // User Profile Avatar (Top-Right)
           _buildAvatarWidget(size: 40.0),
         ],
@@ -608,19 +603,14 @@ class _HomeScreenState extends State<HomeScreen> {
     return GestureDetector(
       key: const ValueKey('btn_profile_avatar'),
       onTap: () {
-        Navigator.of(context).pushNamed(AppRoutes.profile).then((_) {
-          if (mounted) setState(() => _selectedNavIndex = 0);
-        });
+        Navigator.of(context).pushNamed(AppRoutes.profile);
       },
       child: Container(
         width: size,
         height: size,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          border: Border.all(
-            color: const Color(0xFF0056D2),
-            width: 1.5,
-          ),
+          border: Border.all(color: const Color(0xFF0056D2), width: 1.5),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.08),
@@ -638,7 +628,9 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Center(
                 child: Text(
                   _currentUser?.effectiveDisplayName.isNotEmpty == true
-                      ? _currentUser!.effectiveDisplayName.substring(0, 1).toUpperCase()
+                      ? _currentUser!.effectiveDisplayName
+                            .substring(0, 1)
+                            .toUpperCase()
                       : 'K',
                   style: TextStyle(
                     color: const Color(0xFF0056D2),
@@ -667,12 +659,12 @@ class _HomeScreenState extends State<HomeScreen> {
           height: 195.0,
           child: PageView.builder(
             controller: _heroPageController,
-            itemCount: _adminSliders.length,
+            itemCount: _adminSliders.length > 1 ? null : _adminSliders.length,
             onPageChanged: (index) {
               setState(() => _heroCurrentPage = index);
             },
             itemBuilder: (context, index) {
-              final slider = _adminSliders[index];
+              final slider = _adminSliders[index % _adminSliders.length];
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16.0),
                 child: _buildFeaturedCard(
@@ -696,22 +688,22 @@ class _HomeScreenState extends State<HomeScreen> {
           // Carousel Indicator Dots
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(
-              _adminSliders.length,
-              (index) {
-                final isActive = _heroCurrentPage == index;
-                return AnimatedContainer(
-                  duration: const Duration(milliseconds: 300),
-                  margin: const EdgeInsets.symmetric(horizontal: 3.0),
-                  height: 6.0,
-                  width: isActive ? 20.0 : 6.0,
-                  decoration: BoxDecoration(
-                    color: isActive ? const Color(0xFF0056D2) : const Color(0xFFC7D2FE),
-                    borderRadius: BorderRadius.circular(3.0),
-                  ),
-                );
-              },
-            ),
+            children: List.generate(_adminSliders.length, (index) {
+              final isActive =
+                  (_heroCurrentPage % _adminSliders.length) == index;
+              return AnimatedContainer(
+                duration: const Duration(milliseconds: 300),
+                margin: const EdgeInsets.symmetric(horizontal: 3.0),
+                height: 6.0,
+                width: isActive ? 20.0 : 6.0,
+                decoration: BoxDecoration(
+                  color: isActive
+                      ? const Color(0xFF0056D2)
+                      : const Color(0xFFC7D2FE),
+                  borderRadius: BorderRadius.circular(3.0),
+                ),
+              );
+            }),
           ),
         ],
         const SizedBox(height: 22.0),
@@ -775,11 +767,7 @@ class _HomeScreenState extends State<HomeScreen> {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22.0),
         gradient: const LinearGradient(
-          colors: [
-            Color(0xFFFFFBEB),
-            Color(0xFFFEF3C7),
-            Color(0xFFFED7AA),
-          ],
+          colors: [Color(0xFFFFFBEB), Color(0xFFFEF3C7), Color(0xFFFED7AA)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -829,7 +817,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   // Blue Pill Badge ("Navratri")
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 3.5),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14.0,
+                      vertical: 3.5,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFF0056D2),
                       borderRadius: BorderRadius.circular(12.0),
@@ -914,13 +905,17 @@ class _HomeScreenState extends State<HomeScreen> {
                       }
                     },
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 7.0),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14.0,
+                        vertical: 7.0,
+                      ),
                       decoration: BoxDecoration(
                         color: const Color(0xFF0056D2),
                         borderRadius: BorderRadius.circular(20.0),
                         boxShadow: [
                           BoxShadow(
-                            color: const Color(0xFF0056D2).withValues(alpha: 0.25),
+                            color: const Color(0xFF0056D2)
+                                .withValues(alpha: 0.25),
                             blurRadius: 6,
                             offset: const Offset(0, 2),
                           ),
@@ -962,7 +957,9 @@ class _HomeScreenState extends State<HomeScreen> {
   // --- 3. Upcoming Festivals Section (Exact 2-Column Grid) ---
 
   Widget _buildUpcomingFestivalsSection() {
-    final festivals = _adminFestivals.isNotEmpty ? _adminFestivals : _defaultUpcomingFestivals;
+    final festivals = _adminFestivals.isNotEmpty
+        ? _adminFestivals
+        : _defaultUpcomingFestivals;
     // Show top 2 for the clean two-column grid matching reference image
     final displayFestivals = festivals.take(2).toList();
 
@@ -995,7 +992,8 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               GestureDetector(
                 key: const ValueKey('btn_see_all_festivals'),
-                onTap: () => Navigator.of(context).pushNamed(AppRoutes.festivals),
+                onTap: () =>
+                    Navigator.of(context).pushNamed(AppRoutes.festivals),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1038,19 +1036,15 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildUpcomingFestivalGridCard({
-    required FestivalItem festival,
-  }) {
+  Widget _buildUpcomingFestivalGridCard({required FestivalItem festival}) {
     final title = festival.name;
     final date = festival.dateDisplay;
     final imageAsset = festival.imageAsset;
 
     return GestureDetector(
       onTap: () {
-        Navigator.of(context).pushNamed(
-          AppRoutes.festivalDetail,
-          arguments: festival,
-        );
+        Navigator.of(context)
+            .pushNamed(AppRoutes.festivalDetail, arguments: festival);
       },
       child: Container(
         decoration: BoxDecoration(
@@ -1078,14 +1072,20 @@ class _HomeScreenState extends State<HomeScreen> {
                       imageAsset,
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) => const Center(
-                        child: Icon(Icons.celebration_rounded, color: Color(0xFF94A3B8)),
+                        child: Icon(
+                          Icons.celebration_rounded,
+                          color: Color(0xFF94A3B8),
+                        ),
                       ),
                     )
                   : Image.network(
                       imageAsset,
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) => const Center(
-                        child: Icon(Icons.celebration_rounded, color: Color(0xFF94A3B8)),
+                        child: Icon(
+                          Icons.celebration_rounded,
+                          color: Color(0xFF94A3B8),
+                        ),
                       ),
                     ),
             ),
@@ -1183,13 +1183,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   title: 'Festival Post',
                   subtitle: 'Create festival greetings',
                   illustrationAsset: AppAssets.homeCreateFestivalThumb,
-                  gradientColors: const [
-                    Color(0xFFEEF2FF),
-                    Color(0xFFEDE9FE),
-                  ],
+                  gradientColors: const [Color(0xFFEEF2FF), Color(0xFFEDE9FE)],
                   borderColor: const Color(0xFFE0E7FF),
                   actionColor: const Color(0xFF7C3AED),
-                  onTap: () => Navigator.of(context).pushNamed(AppRoutes.festivals),
+                  onTap: () =>
+                      Navigator.of(context).pushNamed(AppRoutes.festivals),
                 ),
               ),
               const SizedBox(width: 12.0),
@@ -1200,10 +1198,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   title: 'Panchayat Post',
                   subtitle: 'Create community\nannouncements',
                   illustrationAsset: AppAssets.homeCreatePanchayatThumb,
-                  gradientColors: const [
-                    Color(0xFFFEF3C7),
-                    Color(0xFFFFFBEB),
-                  ],
+                  gradientColors: const [Color(0xFFFEF3C7), Color(0xFFFFFBEB)],
                   borderColor: const Color(0xFFFDE68A),
                   actionColor: const Color(0xFFF97316),
                   onTap: () => _showTemplatesModal(context, 'Panchayat'),
@@ -1389,7 +1384,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 itemCount: adminTemplates.isNotEmpty
                     ? adminTemplates.length
                     : _defaultPopularTemplates.length,
-                separatorBuilder: (context, index) => const SizedBox(width: 12.0),
+                separatorBuilder: (context, index) =>
+                    const SizedBox(width: 12.0),
                 itemBuilder: (context, index) {
                   if (adminTemplates.isNotEmpty) {
                     final item = adminTemplates[index];
@@ -1447,14 +1443,20 @@ class _HomeScreenState extends State<HomeScreen> {
                     imageAsset,
                     fit: BoxFit.cover,
                     errorBuilder: (_, _, _) => const Center(
-                      child: Icon(Icons.image_outlined, color: Color(0xFF94A3B8)),
+                      child: Icon(
+                        Icons.image_outlined,
+                        color: Color(0xFF94A3B8),
+                      ),
                     ),
                   )
                 : Image.network(
                     imageUrl ?? '',
                     fit: BoxFit.cover,
                     errorBuilder: (_, _, _) => const Center(
-                      child: Icon(Icons.image_outlined, color: Color(0xFF94A3B8)),
+                      child: Icon(
+                        Icons.image_outlined,
+                        color: Color(0xFF94A3B8),
+                      ),
                     ),
                   ),
           ),
@@ -1518,7 +1520,10 @@ class _HomeScreenState extends State<HomeScreen> {
                           const Text('📢', style: TextStyle(fontSize: 16)),
                           const SizedBox(width: 6),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: const Color(0xFFDBEAFE),
                               borderRadius: BorderRadius.circular(4),
@@ -1550,7 +1555,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 IconButton(
                   onPressed: () => Navigator.of(ctx).pop(),
-                  icon: const Icon(Icons.close_rounded, color: Color(0xFF64748B)),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: Color(0xFF64748B),
+                  ),
                 ),
               ],
             ),
@@ -1563,9 +1571,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   fit: BoxFit.contain,
                   errorBuilder: (_, _, _) => Container(
                     color: const Color(0xFFF1F5F9),
-                    child: const Center(
-                      child: Text('ઇમેજ લોડ થઈ શકી નથી'),
-                    ),
+                    child: const Center(child: Text('ઇમેજ લોડ થઈ શકી નથી')),
                   ),
                 ),
               ),
@@ -1598,104 +1604,9 @@ class _HomeScreenState extends State<HomeScreen> {
   // --- 6. Fixed Bottom Navigation Bar (5 tabs) ---
 
   Widget _buildBottomNavigationBar(AppStrings strings) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(22.0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            blurRadius: 10,
-            offset: const Offset(0, -3),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 6.0),
-      child: Row(
-        children: [
-          Expanded(
-            child: _buildNavItem(
-              index: 0,
-              label: strings.navHome,
-              icon: Icons.home_rounded,
-            ),
-          ),
-          Expanded(
-            child: _buildNavItem(
-              index: 1,
-              label: strings.navFestivals,
-              icon: Icons.calendar_month_outlined,
-            ),
-          ),
-          Expanded(
-            child: _buildNavItem(
-              index: 2,
-              label: strings.navTemplates,
-              icon: Icons.layers_outlined,
-            ),
-          ),
-          Expanded(
-            child: _buildNavItem(
-              index: 3,
-              label: strings.navMyDesigns,
-              icon: Icons.photo_library_outlined,
-            ),
-          ),
-          Expanded(
-            child: _buildNavItem(
-              index: 4,
-              label: strings.navProfile,
-              icon: Icons.person_outline_rounded,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNavItem({
-    required int index,
-    required String label,
-    required IconData icon,
-  }) {
-    final isSelected = _selectedNavIndex == index;
-    final color = isSelected ? const Color(0xFF0056D2) : const Color(0xFF64748B);
-
-    return InkWell(
-      onTap: () => _onNavTapped(index),
-      borderRadius: BorderRadius.circular(16.0),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 6.0),
-        decoration: isSelected
-            ? BoxDecoration(
-                color: const Color(0xFFEDE9FE),
-                borderRadius: BorderRadius.circular(18.0),
-              )
-            : null,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 22.0,
-              color: color,
-            ),
-            const SizedBox(height: 2.0),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                label,
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 11.0,
-                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
-                  color: color,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return PanchayatBottomNavBar(
+      selectedIndex: 0,
+      uniqueId: _currentUser?.uniqueId,
     );
   }
 }
