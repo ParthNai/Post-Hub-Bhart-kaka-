@@ -252,9 +252,10 @@ class _FestivalsScreenState extends State<FestivalsScreen>
   void _startHeroAutoScroll() {
     _heroTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
       if (_heroPageController.hasClients && _heroSliders.length > 1) {
-        final nextPage = (_heroCurrentPage + 1) % _heroSliders.length;
+        final currentPage =
+            _heroPageController.page?.round() ?? _heroCurrentPage;
         _heroPageController.animateToPage(
-          nextPage,
+          currentPage + 1,
           duration: const Duration(milliseconds: 500),
           curve: Curves.easeInOut,
         );
@@ -2034,12 +2035,12 @@ class _FestivalsScreenState extends State<FestivalsScreen>
               height: heroHeight,
               child: PageView.builder(
                 controller: _heroPageController,
-                itemCount: _heroSliders.length,
+                itemCount: _heroSliders.length > 1 ? null : _heroSliders.length,
                 onPageChanged: (index) {
                   setState(() => _heroCurrentPage = index);
                 },
                 itemBuilder: (context, index) {
-                  final slider = _heroSliders[index];
+                  final slider = _heroSliders[index % _heroSliders.length];
                   final imageUrl = slider['imageUrl'] ?? '';
                   return Padding(
                     padding: EdgeInsets.symmetric(
@@ -2082,7 +2083,8 @@ class _FestivalsScreenState extends State<FestivalsScreen>
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: List.generate(_heroSliders.length, (index) {
-              final isActive = _heroCurrentPage == index;
+              final isActive =
+                  (_heroCurrentPage % _heroSliders.length) == index;
               return AnimatedContainer(
                 duration: const Duration(milliseconds: 300),
                 margin: const EdgeInsets.symmetric(horizontal: 3.0),
