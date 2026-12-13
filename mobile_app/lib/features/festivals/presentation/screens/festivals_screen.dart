@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -137,10 +137,12 @@ class _FestivalsScreenState extends State<FestivalsScreen>
             if (mounted) {
               setState(() {
                 _exploreBlocked = exploreBlocked;
-                _homeSubcategorySections =
-                    exploreBlocked ? const [] : value.subcategories;
-                _homeGreetings =
-                    exploreBlocked ? const [] : value.homeGreetings;
+                _homeSubcategorySections = exploreBlocked
+                    ? const []
+                    : value.subcategories;
+                _homeGreetings = exploreBlocked
+                    ? const []
+                    : value.homeGreetings;
                 _showHomeGreetingsFirst =
                     !exploreBlocked && value.showHomeGreetingsFirst;
               });
@@ -205,16 +207,15 @@ class _FestivalsScreenState extends State<FestivalsScreen>
 
     final List<HomeSubcategorySection> subcategorySections =
         (!exploreBlocked && homeContent != null)
-            ? homeContent!.subcategories
-            : const [];
+        ? homeContent!.subcategories
+        : const [];
     final List<HomeGreetingSection> homeGreetings =
         (!exploreBlocked && homeContent != null)
-            ? homeContent!.homeGreetings
-            : const [];
-    final bool showHomeGreetingsFirst =
-        (!exploreBlocked && homeContent != null)
-            ? homeContent!.showHomeGreetingsFirst
-            : false;
+        ? homeContent!.homeGreetings
+        : const [];
+    final bool showHomeGreetingsFirst = (!exploreBlocked && homeContent != null)
+        ? homeContent!.showHomeGreetingsFirst
+        : false;
 
     // Prepend active landscape Festival Hero Ads from GET /api/explore data.heroAds
     if (!exploreBlocked &&
@@ -309,9 +310,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
       ),
-      builder: (ctx) => _BuyFramesSheet(
-        currentUser: _currentUser,
-      ),
+      builder: (ctx) => _BuyFramesSheet(currentUser: _currentUser),
     );
   }
 
@@ -360,8 +359,11 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                   const Expanded(
                     child: Row(
                       children: [
-                        Icon(Icons.upcoming_rounded,
-                            color: Color(0xFF6D28D9), size: 22.0),
+                        Icon(
+                          Icons.upcoming_rounded,
+                          color: Color(0xFF6D28D9),
+                          size: 22.0,
+                        ),
                         SizedBox(width: 8.0),
                         Flexible(
                           child: Text(
@@ -401,8 +403,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                         controller: scrollController,
                         padding: const EdgeInsets.only(top: 8.0, bottom: 16.0),
                         itemCount: upcomingFestivals.length,
-                        gridDelegate:
-                            SliverGridDelegateWithFixedCrossAxisCount(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: responsiveGridColumns(
                             context,
                             mobile: 2,
@@ -441,10 +442,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
             uniqueId: _currentUser?.uniqueId,
             context: context,
           ),
-          child: WhatsAppIcon(
-            size: size,
-            showShadow: true,
-          ),
+          child: WhatsAppIcon(size: size, showShadow: true),
         ),
       ),
     );
@@ -467,10 +465,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           // Panchayat Post Logo (synced from Admin Panel App Icon / Logo)
-          const BrandLogoWidget(
-            width: 32.0,
-            height: 32.0,
-          ),
+          const BrandLogoWidget(width: 32.0, height: 32.0),
           const SizedBox(width: 6.0),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 72.0),
@@ -614,9 +609,9 @@ class _FestivalsScreenState extends State<FestivalsScreen>
             upcomingOnly: _upcomingOnly,
           )
         : _festivalService
-            .getUpcomingFestivals()
-            .where((f) => f.isToday && !f.isUpcoming)
-            .toList();
+              .getUpcomingFestivals()
+              .where((f) => f.isToday && !f.isUpcoming)
+              .toList();
 
     return Scaffold(
       backgroundColor: const Color(0xFFFCFCFD),
@@ -626,80 +621,87 @@ class _FestivalsScreenState extends State<FestivalsScreen>
         onTapOverride: _onNavTapped,
         body: SafeArea(
           child: Column(
-          children: [
-            // A. Header (Panchayat Post + Festivals Title + ID Pill + WhatsApp Support)
-            _buildTopHeader(strings),
+            children: [
+              // A. Header (Panchayat Post + Festivals Title + ID Pill + WhatsApp Support)
+              _buildTopHeader(strings),
 
-            // Scrollable Content
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: _loadAdminFestivals,
-                color: const Color(0xFF6D28D9),
-                child: SingleChildScrollView(
-                  physics: AlwaysScrollableScrollPhysics(
-                    parent: kIsWeb
-                        ? const ClampingScrollPhysics()
-                        : const BouncingScrollPhysics(),
-                  ),
-                padding: const EdgeInsets.only(bottom: 12.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // A. Admin Hero Banner Section (hidden if no hero uploaded)
-                    _buildHeroSection(),
-
-                    // 4 Working Quick Options (Plain Page, Text, Studio, My Designs)
-                    _buildQuickActionOptions(context),
-                    const SizedBox(height: 14.0),
-
-                    // Credits & Plan Strip
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: AccountPlanChip(compact: false),
-                      ),
+              // Scrollable Content
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: _loadAdminFestivals,
+                  color: const Color(0xFF6D28D9),
+                  child: SingleChildScrollView(
+                    physics: AlwaysScrollableScrollPhysics(
+                      parent: kIsWeb
+                          ? const ClampingScrollPhysics()
+                          : const BouncingScrollPhysics(),
                     ),
+                    padding: const EdgeInsets.only(bottom: 12.0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // A. Admin Hero Banner Section (hidden if no hero uploaded)
+                        _buildHeroSection(),
 
-                    if (_exploreBlocked ||
-                        (SubscriptionService
-                                .instance
-                                .currentStatus
-                                ?.isExhaustedOrBlocked ??
-                            false)) ...[
-                      CreditsExhaustedPaywall(
-                        onRefresh: _loadAdminFestivals,
-                      ),
-                    ] else ...[
-                      // E. Upcoming Festivals Section (2-Column Grid)
-                      _buildUpcomingFestivalsGridSection(strings, displayedFestivals),
-                      const SizedBox(height: 16.0),
+                        // 4 Working Quick Options (Plain Page, Text, Studio, My Designs)
+                        _buildQuickActionOptions(context),
+                        const SizedBox(height: 14.0),
 
-                      // F. Home Greetings & Category Subcategory Sections
-                      // Render Greetings immediately after Today's Post whenever
-                      // non-empty or showHomeGreetingsFirst == true.
-                      if (query.isEmpty) ...[
-                        if (_homeGreetings.isNotEmpty ||
-                            _showHomeGreetingsFirst) ...[
-                          _buildHomeGreetingSections(context),
-                          _buildSubcategorySections(context),
+                        // Credits & Plan Strip
+                        const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 16.0,
+                            vertical: 4.0,
+                          ),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: AccountPlanChip(compact: false),
+                          ),
+                        ),
+
+                        if (_exploreBlocked ||
+                            (SubscriptionService
+                                    .instance
+                                    .currentStatus
+                                    ?.isExhaustedOrBlocked ??
+                                false)) ...[
+                          CreditsExhaustedPaywall(
+                            onRefresh: _loadAdminFestivals,
+                          ),
                         ] else ...[
-                          _buildSubcategorySections(context),
-                          _buildHomeGreetingSections(context),
+                          // E. Upcoming Festivals Section (2-Column Grid)
+                          _buildUpcomingFestivalsGridSection(
+                            strings,
+                            displayedFestivals,
+                          ),
+                          const SizedBox(height: 16.0),
+
+                          // F. Home Greetings & Category Subcategory Sections
+                          // Render Greetings immediately after Today's Post whenever
+                          // non-empty or showHomeGreetingsFirst == true.
+                          if (query.isEmpty) ...[
+                            if (_homeGreetings.isNotEmpty ||
+                                _showHomeGreetingsFirst) ...[
+                              _buildHomeGreetingSections(context),
+                              _buildSubcategorySections(context),
+                            ] else ...[
+                              _buildSubcategorySections(context),
+                              _buildHomeGreetingSections(context),
+                            ],
+                            const SizedBox(height: 12.0),
+                          ],
                         ],
-                        const SizedBox(height: 12.0),
                       ],
-                    ],
-                  ],
+                    ),
+                  ),
                 ),
               ),
-              ),
-            ),
 
-            // G. Bottom Navigation Bar (hidden on Desktop where left sidebar is active)
-            if (!isDesktopViewport(context)) _buildBottomNavigationBar(strings),
-          ],
-        ),
+              // G. Bottom Navigation Bar (hidden on Desktop where left sidebar is active)
+              if (!isDesktopViewport(context))
+                _buildBottomNavigationBar(strings),
+            ],
+          ),
         ),
       ),
     );
@@ -716,7 +718,8 @@ class _FestivalsScreenState extends State<FestivalsScreen>
             child: _buildQuickActionTile(
               label: 'Text + Frame',
               preview: _buildQuickActionMiniPreview('text'),
-              onTap: () => Navigator.of(context).pushNamed(AppRoutes.plainPoster),
+              onTap: () =>
+                  Navigator.of(context).pushNamed(AppRoutes.plainPoster),
             ),
           ),
           const SizedBox(width: 8.0),
@@ -977,7 +980,9 @@ class _FestivalsScreenState extends State<FestivalsScreen>
   }
 
   Widget _buildUpcomingFestivalsGridSection(
-      AppStrings strings, List<FestivalItem> festivals) {
+    AppStrings strings,
+    List<FestivalItem> festivals,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1040,7 +1045,11 @@ class _FestivalsScreenState extends State<FestivalsScreen>
             child: Center(
               child: Column(
                 children: [
-                  const Icon(Icons.search_off_rounded, size: 40.0, color: Color(0xFF94A3B8)),
+                  const Icon(
+                    Icons.search_off_rounded,
+                    size: 40.0,
+                    color: Color(0xFF94A3B8),
+                  ),
                   const SizedBox(height: 8.0),
                   Text(
                     strings.noFestivalsFound,
@@ -1141,10 +1150,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
       );
       return;
     }
-    Navigator.of(context).pushNamed(
-      AppRoutes.festivalDetail,
-      arguments: item,
-    );
+    Navigator.of(context).pushNamed(AppRoutes.festivalDetail, arguments: item);
   }
 
   Widget _buildFestivalGridCard(AppStrings strings, FestivalItem item) {
@@ -1158,130 +1164,136 @@ class _FestivalsScreenState extends State<FestivalsScreen>
             borderRadius: BorderRadius.circular(16.0),
             border: Border.all(color: const Color(0xFFE2E8F0)),
           ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16.0),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // Full uncropped template preview
-              Container(
-                color: const Color(0xFFF8FAFC),
-                child: item.isVideo
-                    ? Container(
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16.0),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Full uncropped template preview
+                Container(
+                  color: const Color(0xFFF8FAFC),
+                  child: item.isVideo
+                      ? Container(
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
                           ),
-                        ),
-                        child: const Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.play_circle_fill_rounded,
-                                color: Colors.white,
-                                size: 44.0,
-                              ),
-                              SizedBox(height: 6.0),
-                              Text(
-                                'VIDEO',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 1.0,
+                          child: const Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.play_circle_fill_rounded,
+                                  color: Colors.white,
+                                  size: 44.0,
                                 ),
-                              ),
-                            ],
+                                SizedBox(height: 6.0),
+                                Text(
+                                  'VIDEO',
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 1.0,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
+                        )
+                      : _buildAdminImage(
+                          item.imageAsset,
+                          width: double.infinity,
+                          height: double.infinity,
+                          fit: BoxFit.contain,
+                          cacheWidth: 420,
                         ),
-                      )
-                    : _buildAdminImage(
-                        item.imageAsset,
-                        width: double.infinity,
-                        height: double.infinity,
-                        fit: BoxFit.contain,
-                        cacheWidth: 420,
-                      ),
-              ),
+                ),
 
-              if (item.isUpcoming)
-                Positioned(
-                  top: 8.0,
-                  right: 8.0,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7.0, vertical: 3.0),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEF3C7),
-                      borderRadius: BorderRadius.circular(10.0),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.12),
-                          blurRadius: 3,
-                          offset: const Offset(0, 1),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.access_time_rounded,
-                          size: 10.0,
-                          color: Color(0xFFD97706),
-                        ),
-                        const SizedBox(width: 3.0),
-                        Text(
-                          strings.upcomingStatusBadge,
-                          style: const TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w700,
+                if (item.isUpcoming)
+                  Positioned(
+                    top: 8.0,
+                    right: 8.0,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7.0,
+                        vertical: 3.0,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF3C7),
+                        borderRadius: BorderRadius.circular(10.0),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.12),
+                            blurRadius: 3,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.access_time_rounded,
+                            size: 10.0,
                             color: Color(0xFFD97706),
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 3.0),
+                          Text(
+                            strings.upcomingStatusBadge,
+                            style: const TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFD97706),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
 
-              // Clearly visible Date Pill Badge
-              if (item.dateDisplay.isNotEmpty)
-                Positioned(
-                  bottom: 8.0,
-                  left: 8.0,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0F172A).withValues(alpha: 0.82),
-                      borderRadius: BorderRadius.circular(8.0),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.calendar_month_rounded,
-                          size: 11.0,
-                          color: Colors.white,
-                        ),
-                        const SizedBox(width: 4.0),
-                        Text(
-                          item.dateDisplay,
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
+                // Clearly visible Date Pill Badge
+                if (item.dateDisplay.isNotEmpty)
+                  Positioned(
+                    bottom: 8.0,
+                    left: 8.0,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8.0,
+                        vertical: 4.0,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0F172A).withValues(alpha: 0.82),
+                        borderRadius: BorderRadius.circular(8.0),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.calendar_month_rounded,
+                            size: 11.0,
                             color: Colors.white,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 4.0),
+                          Text(
+                            item.dateDisplay,
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -1458,10 +1470,8 @@ class _FestivalsScreenState extends State<FestivalsScreen>
     BuildContext context,
     _HomeCategoryItemData item,
   ) {
-    Navigator.of(context).pushNamed(
-      AppRoutes.festivalDetail,
-      arguments: item.routeArguments,
-    );
+    Navigator.of(context)
+        .pushNamed(AppRoutes.festivalDetail, arguments: item.routeArguments);
   }
 
   void _showCategoryItemsSheet(
@@ -1530,62 +1540,76 @@ class _FestivalsScreenState extends State<FestivalsScreen>
               ),
               const Divider(),
               Expanded(
-                child: GridView.builder(
-                  controller: scrollController,
-                  padding: const EdgeInsets.only(top: 8.0, bottom: 16.0),
-                  itemCount: items.length,
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: responsiveGridColumns(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final columns = responsiveGridColumns(
                       context,
                       mobile: 2,
                       desktop: 3,
                       wideDesktop: 4,
-                    ),
-                    crossAxisSpacing: 12.0,
-                    mainAxisSpacing: 12.0,
-                    childAspectRatio: 6 / 8,
-                  ),
-                  itemBuilder: (_, index) {
-                    final item = items[index];
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(16.0),
-                      onTap: () {
-                        Navigator.of(ctx).pop();
-                        _openHomeCategoryDetail(context, item);
-                      },
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(16.0),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.04),
-                              blurRadius: 8,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(16.0),
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              _buildAdminImage(
-                                item.imageUrl,
-                                width: double.infinity,
-                                height: double.infinity,
-                                fit: BoxFit.contain,
-                              ),
-                              if (isLocked)
-                                const Positioned(
-                                  top: 8,
-                                  right: 8,
-                                  child: VipLockBadge(compact: true),
+                    );
+                    const spacing = 12.0;
+                    final tileWidth =
+                        (constraints.maxWidth - spacing * (columns - 1)) /
+                        columns;
+                    return SingleChildScrollView(
+                      controller: scrollController,
+                      padding: const EdgeInsets.only(top: 8.0, bottom: 16.0),
+                      child: Wrap(
+                        spacing: spacing,
+                        runSpacing: spacing,
+                        children: [
+                          for (final item in items)
+                            SizedBox(
+                              width: tileWidth,
+                              height: tileWidth / (1.5 / 2.0),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(16.0),
+                                onTap: () {
+                                  Navigator.of(ctx).pop();
+                                  _openHomeCategoryDetail(context, item);
+                                },
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF8FAFC),
+                                    borderRadius: BorderRadius.circular(16.0),
+                                    border: Border.all(
+                                      color: const Color(0xFFE2E8F0),
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.04,
+                                        ),
+                                        blurRadius: 8,
+                                        offset: const Offset(0, 3),
+                                      ),
+                                    ],
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(16.0),
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        _buildAdminImage(
+                                          item.imageUrl,
+                                          width: double.infinity,
+                                          height: double.infinity,
+                                          fit: BoxFit.contain,
+                                        ),
+                                        if (isLocked)
+                                          const Positioned(
+                                            top: 8,
+                                            right: 8,
+                                            child: VipLockBadge(compact: true),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                            ],
-                          ),
-                        ),
+                              ),
+                            ),
+                        ],
                       ),
                     );
                   },
@@ -1626,13 +1650,14 @@ class _FestivalsScreenState extends State<FestivalsScreen>
           final slotTarget = rawFit < minPerLine ? minPerLine : rawFit;
           final fitCount = slotTarget.clamp(1, items.length);
           final double circleSize = slotTarget > rawFit
-              ? ((maxWidth - (minPerLine - 1) * minSpacing) / minPerLine)
-                  .clamp(52.0, maxCircleSize)
+              ? ((maxWidth - (minPerLine - 1) * minSpacing) / minPerLine).clamp(
+                  52.0,
+                  maxCircleSize,
+                )
               : maxCircleSize;
           final hasMore = items.length > fitCount;
           final visibleItems = items.take(fitCount).toList(growable: false);
-          final fillWidth =
-              slotTarget > 1 && visibleItems.length == slotTarget;
+          final fillWidth = slotTarget > 1 && visibleItems.length == slotTarget;
 
           return Column(
             key: Key('category_section_$sectionKeyId'),
@@ -1792,8 +1817,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
         for (final section in _homeSubcategorySections) ...[
           _buildSingleLineCategorySection(
             context,
-            sectionKeyId:
-                section.id.isNotEmpty ? section.id : section.title,
+            sectionKeyId: section.id.isNotEmpty ? section.id : section.title,
             title: section.title,
             accentColor: const Color(0xFF7C3AED),
             isLocked: section.isLocked,
@@ -1820,6 +1844,8 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                       imageAsset: imgUrl,
                       regions: imgMeta?.regions,
                       photoRegion: imgMeta?.photoRegion,
+                      imageWidth: imgMeta?.imageWidth,
+                      imageHeight: imgMeta?.imageHeight,
                       imageId: imageId.isNotEmpty ? imageId : null,
                       recommendedFrameId: imgMeta?.recommendedFrameId,
                       isEditable: true,
@@ -1845,8 +1871,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
         for (final greeting in _homeGreetings) ...[
           _buildSingleLineCategorySection(
             context,
-            sectionKeyId:
-                greeting.id.isNotEmpty ? greeting.id : greeting.title,
+            sectionKeyId: greeting.id.isNotEmpty ? greeting.id : greeting.title,
             title: greeting.title,
             accentColor: const Color(0xFFDB2777),
             isLocked: greeting.isLocked,
@@ -1869,6 +1894,8 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                       greetingId: greeting.id,
                       imageId: card.imageId.isNotEmpty ? card.imageId : null,
                       recommendedFrameId: card.recommendedFrameId,
+                      imageWidth: card.imageWidth,
+                      imageHeight: card.imageHeight,
                       isEditable: true,
                     );
                   }(),
@@ -1890,7 +1917,8 @@ class _FestivalsScreenState extends State<FestivalsScreen>
     BoxFit fit = BoxFit.cover,
     int? cacheWidth,
   }) {
-    final effectiveCacheWidth = cacheWidth ??
+    final effectiveCacheWidth =
+        cacheWidth ??
         ((width != null && width.isFinite && width > 0)
             ? (width * 2).round().clamp(120, 480)
             : null);
@@ -1907,7 +1935,11 @@ class _FestivalsScreenState extends State<FestivalsScreen>
           height: height,
           color: const Color(0xFFF1F5F9),
           child: const Center(
-            child: Icon(Icons.image_outlined, color: Color(0xFF94A3B8), size: 28),
+            child: Icon(
+              Icons.image_outlined,
+              color: Color(0xFF94A3B8),
+              size: 28,
+            ),
           ),
         ),
       );
@@ -2001,91 +2033,69 @@ class _FestivalsScreenState extends State<FestivalsScreen>
             child: SizedBox(
               height: heroHeight,
               child: PageView.builder(
-            controller: _heroPageController,
-            itemCount: _heroSliders.length,
-            onPageChanged: (index) {
-              setState(() => _heroCurrentPage = index);
-            },
-            itemBuilder: (context, index) {
-              final slider = _heroSliders[index];
-              final imageUrl = slider['imageUrl'] ?? '';
-              return Padding(
-                padding: EdgeInsets.symmetric(horizontal: heroHorizontalPad),
-                child: GestureDetector(
-                  onTap: () => _onHeroSlideTapped(slider),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(22.0),
-                      color: const Color(0xFFF1F5F9),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.08),
-                          blurRadius: 14,
-                          offset: const Offset(0, 5),
-                        ),
-                      ],
+                controller: _heroPageController,
+                itemCount: _heroSliders.length,
+                onPageChanged: (index) {
+                  setState(() => _heroCurrentPage = index);
+                },
+                itemBuilder: (context, index) {
+                  final slider = _heroSliders[index];
+                  final imageUrl = slider['imageUrl'] ?? '';
+                  return Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: heroHorizontalPad,
                     ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        ImageFiltered(
-                          imageFilter: ui.ImageFilter.blur(
-                            sigmaX: 16.0,
-                            sigmaY: 16.0,
-                          ),
-                          child: Image.network(
-                            imageUrl,
-                            width: double.infinity,
-                            height: double.infinity,
-                            fit: BoxFit.cover,
-                            gaplessPlayback: true,
-                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                          ),
+                    child: GestureDetector(
+                      onTap: () => _onHeroSlideTapped(slider),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(22.0),
+                          color: const Color(0xFFF1F5F9),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.08),
+                              blurRadius: 14,
+                              offset: const Offset(0, 5),
+                            ),
+                          ],
                         ),
-                        Container(
-                          color: Colors.black.withValues(alpha: 0.08),
-                        ),
-                        Image.network(
+                        clipBehavior: Clip.antiAlias,
+                        child: Image.network(
                           imageUrl,
                           width: double.infinity,
                           height: double.infinity,
-                          fit: BoxFit.contain,
+                          fit: BoxFit.cover,
                           gaplessPlayback: true,
-                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                          errorBuilder: (_, _, _) =>
+                              const SizedBox.shrink(),
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
-              );
-            },
+                  );
+                },
+              ),
+            ),
           ),
-        ),
-        ),
         ),
         if (_heroSliders.length > 1) ...[
           const SizedBox(height: 10.0),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(
-              _heroSliders.length,
-              (index) {
-                final isActive = _heroCurrentPage == index;
-                return AnimatedContainer(
-                  duration: const Duration(milliseconds: 300),
-                  margin: const EdgeInsets.symmetric(horizontal: 3.0),
-                  height: 6.0,
-                  width: isActive ? 20.0 : 6.0,
-                  decoration: BoxDecoration(
-                    color: isActive
-                        ? const Color(0xFF0056D2)
-                        : const Color(0xFFC7D2FE),
-                    borderRadius: BorderRadius.circular(3.0),
-                  ),
-                );
-              },
-            ),
+            children: List.generate(_heroSliders.length, (index) {
+              final isActive = _heroCurrentPage == index;
+              return AnimatedContainer(
+                duration: const Duration(milliseconds: 300),
+                margin: const EdgeInsets.symmetric(horizontal: 3.0),
+                height: 6.0,
+                width: isActive ? 20.0 : 6.0,
+                decoration: BoxDecoration(
+                  color: isActive
+                      ? const Color(0xFF0056D2)
+                      : const Color(0xFFC7D2FE),
+                  borderRadius: BorderRadius.circular(3.0),
+                ),
+              );
+            }),
           ),
         ],
         const SizedBox(height: 12.0),
@@ -2148,7 +2158,9 @@ class _FestivalsScreenState extends State<FestivalsScreen>
     required IconData icon,
   }) {
     final isSelected = _selectedNavIndex == index;
-    final color = isSelected ? const Color(0xFF6D28D9) : const Color(0xFF64748B);
+    final color = isSelected
+        ? const Color(0xFF6D28D9)
+        : const Color(0xFF64748B);
 
     return InkWell(
       onTap: () => _onNavTapped(index),
@@ -2164,11 +2176,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              icon,
-              size: 22.0,
-              color: color,
-            ),
+            Icon(icon, size: 22.0, color: color),
             const SizedBox(height: 2.0),
             FittedBox(
               fit: BoxFit.scaleDown,
@@ -2281,8 +2289,10 @@ class _BuyFramesSheetState extends State<_BuyFramesSheet> {
         _applyFrameStore(refreshed.frameStore!);
       } else {
         try {
-          final base = AppConfigService.instance.serverBaseUrl
-              .replaceAll(RegExp(r'/+$'), '');
+          final base = AppConfigService.instance.serverBaseUrl.replaceAll(
+            RegExp(r'/+$'),
+            '',
+          );
           final res = await http
               .get(Uri.parse('$base/api/app/frame-store'))
               .timeout(const Duration(seconds: 10));
@@ -2306,10 +2316,13 @@ class _BuyFramesSheetState extends State<_BuyFramesSheet> {
 
   void _applyFrameStore(Map<String, dynamic> fs) {
     _title = fs['popupTitle']?.toString() ?? 'Buy Frames';
-    _subtitle = fs['popupSubtitle']?.toString() ?? 'Premium election & personal frames';
+    _subtitle =
+        fs['popupSubtitle']?.toString() ?? 'Premium election & personal frames';
     _buyButtonLabel = fs['buyButtonLabel']?.toString() ?? 'Order on WhatsApp';
-    _defaultOrderMessage = fs['defaultOrderMessage']?.toString() ?? _defaultOrderMessage;
-    _whatsappDigits = fs['whatsappDigits']?.toString() ??
+    _defaultOrderMessage =
+        fs['defaultOrderMessage']?.toString() ?? _defaultOrderMessage;
+    _whatsappDigits =
+        fs['whatsappDigits']?.toString() ??
         AppConfigService.instance.config.whatsappDigits;
     final rawItems = fs['activeItems'];
     if (rawItems is List) {
@@ -2324,10 +2337,11 @@ class _BuyFramesSheetState extends State<_BuyFramesSheet> {
     final uid = await resolveSupportUniqueId(
       (widget.currentUser as dynamic)?.uniqueId?.toString(),
     );
-    final digits = (_whatsappDigits.isNotEmpty
-            ? _whatsappDigits
-            : AppConfigService.instance.config.whatsappDigits)
-        .replaceAll(RegExp(r'[^0-9]'), '');
+    final digits =
+        (_whatsappDigits.isNotEmpty
+                ? _whatsappDigits
+                : AppConfigService.instance.config.whatsappDigits)
+            .replaceAll(RegExp(r'[^0-9]'), '');
     if (digits.isEmpty) return;
 
     final msg = buildBuyFrameOrderMessage(
@@ -2339,8 +2353,10 @@ class _BuyFramesSheetState extends State<_BuyFramesSheet> {
 
     final waUri = Uri.parse('https://wa.me/$digits?text=$encoded');
     if (await canLaunchUrl(waUri)) {
-      final launched =
-          await launchUrl(waUri, mode: LaunchMode.externalApplication);
+      final launched = await launchUrl(
+        waUri,
+        mode: LaunchMode.externalApplication,
+      );
       if (launched) return;
     }
 
@@ -2348,6 +2364,169 @@ class _BuyFramesSheetState extends State<_BuyFramesSheet> {
     if (await canLaunchUrl(appUri)) {
       await launchUrl(appUri, mode: LaunchMode.externalApplication);
     }
+  }
+
+  void _showFramePreviewDialog({
+    required Map<String, dynamic> item,
+    required String imgUrl,
+    required String title,
+    required String price,
+    required String badge,
+    required String desc,
+  }) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => Dialog(
+        backgroundColor: Colors.white,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Header
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (badge.isNotEmpty)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 4),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF3C7),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              badge,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFD97706),
+                              ),
+                            ),
+                          ),
+                        Text(
+                          title.isNotEmpty ? title : 'Frame Preview',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF1E293B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('btn_close_frame_preview'),
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(dialogCtx).pop(),
+                  ),
+                ],
+              ),
+            ),
+            // Full Frame Image Preview
+            Flexible(
+              child: Container(
+                constraints: const BoxConstraints(maxHeight: 420),
+                margin: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: imgUrl.isNotEmpty
+                    ? InteractiveViewer(
+                        minScale: 1.0,
+                        maxScale: 4.0,
+                        child: Image.network(
+                          imgUrl,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) => const Center(
+                            child: Icon(
+                              Icons.image_outlined,
+                              size: 64,
+                              color: Color(0xFFCBD5E1),
+                            ),
+                          ),
+                        ),
+                      )
+                    : const Center(
+                        child: Icon(
+                          Icons.image_outlined,
+                          size: 64,
+                          color: Color(0xFFCBD5E1),
+                        ),
+                      ),
+              ),
+            ),
+            if (desc.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                child: Text(
+                  desc,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: Color(0xFF64748B),
+                  ),
+                ),
+              ),
+            // Price + Order on WhatsApp Footer
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Text(
+                    price.isNotEmpty ? '\u20B9$price' : 'Free',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFF16A34A),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      key: const ValueKey('btn_preview_order_whatsapp'),
+                      onPressed: () => _orderFrame(item),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF25D366),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                        elevation: 0,
+                      ),
+                      icon: const Icon(Icons.chat_rounded, size: 18),
+                      label: Text(
+                        _buyButtonLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -2416,245 +2595,287 @@ class _BuyFramesSheetState extends State<_BuyFramesSheet> {
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
                   : _items.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.shopping_bag_outlined,
-                                  size: 48, color: Color(0xFF94A3B8)),
-                              const SizedBox(height: 12),
-                              const Text(
-                                'No frames available right now.',
-                                style: TextStyle(color: Color(0xFF64748B)),
-                              ),
-                              const SizedBox(height: 8),
-                              TextButton.icon(
-                                onPressed: () async {
-                                  final digits =
-                                      AppConfigService.instance.config.whatsappDigits;
-                                  if (digits.isNotEmpty) {
-                                    final uid = await resolveSupportUniqueId(
-                                      (widget.currentUser as dynamic)
-                                          ?.uniqueId
-                                          ?.toString(),
-                                    );
-                                    final msg =
-                                        'Hi! I want to enquire about personal frames. My ID: #$uid';
-                                    final uri = Uri.parse(
-                                        'https://wa.me/$digits?text=${Uri.encodeComponent(msg)}');
-                                    final ok = await canLaunchUrl(uri);
-                                    if (ok) {
-                                      await launchUrl(uri,
-                                          mode:
-                                              LaunchMode.externalApplication);
-                                    }
-                                  }
-                                },
-                                icon: const Icon(Icons.chat_rounded,
-                                    color: Color(0xFF25D366)),
-                                label: const Text('Ask on WhatsApp'),
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.shopping_bag_outlined,
+                            size: 48,
+                            color: Color(0xFF94A3B8),
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'No frames available right now.',
+                            style: TextStyle(color: Color(0xFF64748B)),
+                          ),
+                          const SizedBox(height: 8),
+                          TextButton.icon(
+                            onPressed: () async {
+                              final digits = AppConfigService
+                                  .instance
+                                  .config
+                                  .whatsappDigits;
+                              if (digits.isNotEmpty) {
+                                final uid = await resolveSupportUniqueId(
+                                  (widget.currentUser as dynamic)?.uniqueId
+                                      ?.toString(),
+                                );
+                                final msg =
+                                    'Hi! I want to enquire about personal frames. My ID: #$uid';
+                                final uri = Uri.parse(
+                                  'https://wa.me/$digits?text=${Uri.encodeComponent(msg)}',
+                                );
+                                final ok = await canLaunchUrl(uri);
+                                if (ok) {
+                                  await launchUrl(
+                                    uri,
+                                    mode: LaunchMode.externalApplication,
+                                  );
+                                }
+                              }
+                            },
+                            icon: const Icon(
+                              Icons.chat_rounded,
+                              color: Color(0xFF25D366),
+                            ),
+                            label: const Text('Ask on WhatsApp'),
+                          ),
+                        ],
+                      ),
+                    )
+                  : GridView.builder(
+                      controller: scrollCtrl,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 4,
+                      ),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: responsiveGridColumns(
+                          ctx,
+                          mobile: 2,
+                          desktop: 3,
+                          wideDesktop: 4,
+                        ),
+                        crossAxisSpacing: 12,
+                        mainAxisSpacing: 12,
+                        childAspectRatio: 0.54,
+                      ),
+                      itemCount: _items.length,
+                      itemBuilder: (ctx, i) {
+                        final item = _items[i];
+                        final imgUrl = AppConfigService.instance
+                            .resolveMediaUrl(
+                              item['imageUrl']?.toString() ?? '',
+                            );
+                        final title = item['title']?.toString() ?? '';
+                        final rawPrice = item['price']?.toString() ?? '';
+                        final price = _normalizeFramePriceValue(rawPrice);
+                        final badge = item['badge']?.toString() ?? '';
+                        final desc = item['description']?.toString() ?? '';
+
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.05),
+                                blurRadius: 8,
+                                offset: const Offset(0, 2),
                               ),
                             ],
                           ),
-                        )
-                      : GridView.builder(
-                          controller: scrollCtrl,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 4),
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: responsiveGridColumns(
-                              ctx,
-                              mobile: 2,
-                              desktop: 3,
-                              wideDesktop: 4,
-                            ),
-                            crossAxisSpacing: 12,
-                            mainAxisSpacing: 12,
-                            childAspectRatio: 0.54,
-                          ),
-                          itemCount: _items.length,
-                          itemBuilder: (ctx, i) {
-                            final item = _items[i];
-                            final imgUrl =
-                                AppConfigService.instance.resolveMediaUrl(
-                              item['imageUrl']?.toString() ?? '',
-                            );
-                            final title = item['title']?.toString() ?? '';
-                            final rawPrice = item['price']?.toString() ?? '';
-                            final price = _normalizeFramePriceValue(rawPrice);
-                            final badge = item['badge']?.toString() ?? '';
-                            final desc = item['description']?.toString() ?? '';
-
-                            return Container(
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                    color: const Color(0xFFE2E8F0)),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.05),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 2),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              // Frame image (tap to preview full image & buy)
+                              Expanded(
+                                child: GestureDetector(
+                                  onTap: () => _showFramePreviewDialog(
+                                    item: item,
+                                    imgUrl: imgUrl,
+                                    title: title,
+                                    price: price,
+                                    badge: badge,
+                                    desc: desc,
                                   ),
-                                ],
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  // Frame image (flexible height so card metadata never overflows)
-                                  Expanded(
-                                    child: ClipRRect(
-                                      borderRadius: const BorderRadius.vertical(
-                                          top: Radius.circular(16)),
-                                      child: Container(
-                                        color: const Color(0xFFF8FAFC),
-                                        child: imgUrl.isNotEmpty
-                                            ? Image.network(
-                                                imgUrl,
-                                                fit: BoxFit.contain,
-                                                cacheWidth: 320,
-                                                errorBuilder: (_, _, _) =>
-                                                    const Icon(
+                                  child: ClipRRect(
+                                    borderRadius: const BorderRadius.vertical(
+                                      top: Radius.circular(16),
+                                    ),
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        Container(
+                                          color: const Color(0xFFF8FAFC),
+                                          child: imgUrl.isNotEmpty
+                                              ? Image.network(
+                                                  imgUrl,
+                                                  fit: BoxFit.contain,
+                                                  cacheWidth: 320,
+                                                  errorBuilder: (_, _, _) =>
+                                                      const Icon(
                                                         Icons.image_outlined,
                                                         size: 48,
-                                                        color:
-                                                            Color(0xFFCBD5E1)),
-                                              )
-                                            : const Icon(
-                                                Icons.image_outlined,
-                                                size: 48,
-                                                color: Color(0xFFCBD5E1)),
-                                      ),
-                                    ),
-                                  ),
-                                  Padding(
-                                    padding: const EdgeInsets.all(10),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        if (badge.isNotEmpty)
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                                horizontal: 6, vertical: 2),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFFFEF3C7),
-                                              borderRadius:
-                                                  BorderRadius.circular(6),
-                                            ),
-                                            child: Text(
-                                              badge,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 9,
-                                                fontWeight: FontWeight.w700,
-                                                color: Color(0xFFD97706),
-                                              ),
-                                            ),
-                                          ),
-                                        if (badge.isNotEmpty)
-                                          const SizedBox(height: 4),
-                                        Text(
-                                          title,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w700,
-                                            color: Color(0xFF1E293B),
-                                          ),
-                                        ),
-                                        if (desc.isNotEmpty) ...[
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            desc,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontSize: 10,
-                                              color: Color(0xFF64748B),
-                                            ),
-                                          ),
-                                        ],
-                                        const SizedBox(height: 6),
-                                        Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Flexible(
-                                              child: Text(
-                                                price.isNotEmpty
-                                                    ? '\u20B9$price'
-                                                    : 'Free',
-                                                maxLines: 1,
-                                                overflow:
-                                                    TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  fontSize: 14,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: Color(0xFF16A34A),
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Flexible(
-                                              flex: 2,
-                                              child: GestureDetector(
-                                                onTap: () => _orderFrame(item),
-                                                child: Container(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                          horizontal: 7,
-                                                          vertical: 5),
-                                                  decoration: BoxDecoration(
-                                                    color: const Color(
-                                                        0xFF25D366),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            20),
-                                                  ),
-                                                  child: Row(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      const Icon(
-                                                          Icons.chat_rounded,
-                                                          color: Colors.white,
-                                                          size: 12),
-                                                      const SizedBox(width: 3),
-                                                      Flexible(
-                                                        child: Text(
-                                                          _buyButtonLabel,
-                                                          maxLines: 1,
-                                                          overflow: TextOverflow
-                                                              .ellipsis,
-                                                          style:
-                                                              const TextStyle(
-                                                            fontSize: 9,
-                                                            fontWeight:
-                                                                FontWeight.w700,
-                                                            color: Colors.white,
-                                                          ),
-                                                        ),
+                                                        color: Color(0xFFCBD5E1),
                                                       ),
-                                                    ],
-                                                  ),
+                                                )
+                                              : const Icon(
+                                                  Icons.image_outlined,
+                                                  size: 48,
+                                                  color: Color(0xFFCBD5E1),
                                                 ),
+                                        ),
+                                        Positioned(
+                                          top: 6,
+                                          right: 6,
+                                          child: Container(
+                                            padding: const EdgeInsets.all(4),
+                                            decoration: BoxDecoration(
+                                              color: Colors.black.withValues(
+                                                alpha: 0.45,
                                               ),
+                                              shape: BoxShape.circle,
                                             ),
-                                          ],
+                                            child: const Icon(
+                                              Icons.zoom_in_rounded,
+                                              size: 14,
+                                              color: Colors.white,
+                                            ),
+                                          ),
                                         ),
                                       ],
                                     ),
                                   ),
-                                ],
+                                ),
                               ),
-                            );
-                          },
-                        ),
+                              Padding(
+                                padding: const EdgeInsets.all(10),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (badge.isNotEmpty)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFFEF3C7),
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          badge,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFFD97706),
+                                          ),
+                                        ),
+                                      ),
+                                    if (badge.isNotEmpty)
+                                      const SizedBox(height: 4),
+                                    Text(
+                                      title,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF1E293B),
+                                      ),
+                                    ),
+                                    if (desc.isNotEmpty) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        desc,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 10,
+                                          color: Color(0xFF64748B),
+                                        ),
+                                      ),
+                                    ],
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            price.isNotEmpty
+                                                ? '\u20B9$price'
+                                                : 'Free',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w900,
+                                              color: Color(0xFF16A34A),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Flexible(
+                                          flex: 2,
+                                          child: GestureDetector(
+                                            onTap: () => _orderFrame(item),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 7,
+                                                    vertical: 5,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFF25D366),
+                                                borderRadius:
+                                                    BorderRadius.circular(20),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  const Icon(
+                                                    Icons.chat_rounded,
+                                                    color: Colors.white,
+                                                    size: 12,
+                                                  ),
+                                                  const SizedBox(width: 3),
+                                                  Flexible(
+                                                    child: Text(
+                                                      _buyButtonLabel,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        fontSize: 9,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: Colors.white,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
             ),
           ],
         ),
