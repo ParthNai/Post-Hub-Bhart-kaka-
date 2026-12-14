@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -9,6 +10,7 @@ import 'package:panchayat_post/core/services/session_service.dart';
 import 'package:panchayat_post/features/auth/domain/models/recovery_request.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_form_schema.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_profile.dart';
+import 'package:panchayat_post/features/subscription/data/subscription_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Exception thrown for authentication/registration failures.
@@ -27,11 +29,15 @@ class AuthService {
   AuthService({
     SharedPreferences? preferences,
     SessionService? sessionService,
-  })  : _prefs = preferences,
-        _sessionService = sessionService ?? SessionService(preferences: preferences);
+    http.Client? httpClient,
+  }) : _prefs = preferences,
+       _sessionService =
+           sessionService ?? SessionService(preferences: preferences),
+       _httpClient = httpClient ?? http.Client();
 
   SharedPreferences? _prefs;
   final SessionService _sessionService;
+  final http.Client _httpClient;
 
   /// Session service instance
   SessionService get sessionService => _sessionService;
@@ -59,9 +65,11 @@ class AuthService {
   static bool validatePasswordMinLength(String password) => password.isNotEmpty;
 
   static bool validatePasswordCases(String password) =>
-      RegExp(r'[a-z]').hasMatch(password) && RegExp(r'[A-Z]').hasMatch(password);
+      RegExp(r'[a-z]').hasMatch(password) &&
+      RegExp(r'[A-Z]').hasMatch(password);
 
-  static bool validatePasswordNumber(String password) => RegExp(r'[0-9]').hasMatch(password);
+  static bool validatePasswordNumber(String password) =>
+      RegExp(r'[0-9]').hasMatch(password);
 
   static bool isPasswordValid(String password) =>
       password.isNotEmpty && password.length <= 100;
@@ -136,8 +144,10 @@ class AuthService {
 
     try {
       final decoded = jsonDecode(jsonString) as Map<String, dynamic>;
-      final result = decoded.map((key, value) =>
-          MapEntry(key, UserProfile.fromJson(value as Map<String, dynamic>)));
+      final result = decoded.map(
+        (key, value) =>
+            MapEntry(key, UserProfile.fromJson(value as Map<String, dynamic>)),
+      );
       bool added = false;
       defaultSeedUsers.forEach((key, val) {
         if (!result.containsKey(key)) {
@@ -157,7 +167,9 @@ class AuthService {
   /// Saves users map back to database.
   Future<void> _saveAllUsers(Map<String, UserProfile> users) async {
     final prefs = await _getPrefs();
-    final encoded = jsonEncode(users.map((key, value) => MapEntry(key, value.toJson())));
+    final encoded = jsonEncode(
+      users.map((key, value) => MapEntry(key, value.toJson())),
+    );
     await prefs.setString(_usersKey, encoded);
   }
 
@@ -175,11 +187,13 @@ class AuthService {
   /// Fetches the admin-managed registration form schema (`GET /api/app/config/user-form`).
   /// Public endpoint (no auth token required). Throws [AuthException] on failure.
   Future<UserFormSchema> fetchUserFormSchema() async {
-    final activeBase = AppConfigService.instance.serverBaseUrl
-        .replaceAll(RegExp(r'/+$'), '');
+    final activeBase = AppConfigService.instance.serverBaseUrl.replaceAll(
+      RegExp(r'/+$'),
+      '',
+    );
     final uri = Uri.parse('$activeBase/api/app/config/user-form');
     try {
-      final response = await http
+      final response = await _httpClient
           .get(uri, headers: const {'Accept': 'application/json'})
           .timeout(const Duration(seconds: 10));
 
@@ -223,6 +237,7 @@ class AuthService {
     required String username,
     required String password,
     String? userCategory,
+    List<String>? userCategories,
     Map<String, dynamic>? customDetails,
     String? occupation,
     String acceptedLegalVersion = '1.0',
@@ -242,23 +257,26 @@ class AuthService {
       throw AuthException('PIN must be between 1 and 100 characters.');
     }
 
-    final activeBase = AppConfigService.instance.serverBaseUrl
-        .replaceAll(RegExp(r'/+$'), '');
+    final activeBase = AppConfigService.instance.serverBaseUrl.replaceAll(
+      RegExp(r'/+$'),
+      '',
+    );
     final payload = <String, dynamic>{
       'name': cleanName,
       'mobile': cleanUsername,
       'pin': password,
       if (userCategory != null && userCategory.isNotEmpty)
         'userCategory': userCategory,
+      if (userCategories != null && userCategories.isNotEmpty)
+        'userCategories': userCategories,
       if (customDetails != null && customDetails.isNotEmpty)
         'customDetails': customDetails,
-      if (occupation != null && occupation.isNotEmpty)
-        'occupation': occupation,
+      if (occupation != null && occupation.isNotEmpty) 'occupation': occupation,
     };
 
     late final http.Response response;
     try {
-      response = await http
+      response = await _httpClient
           .post(
             Uri.parse('$activeBase/api/register'),
             headers: const {
@@ -281,11 +299,18 @@ class AuthService {
     } catch (_) {}
 
     final bodyStatus = decoded['status'];
-    final isFailure = response.statusCode >= 400 ||
+    final isFailure =
+        response.statusCode >= 400 ||
         bodyStatus == false ||
         (bodyStatus is int && bodyStatus >= 400);
     if (isFailure) {
-      final errMsg = decoded['message']?.toString().trim() ??
+      if (response.statusCode == 413) {
+        throw AuthException(
+          'Registration data is too large (HTTP 413). Choose smaller images and try again.',
+        );
+      }
+      final errMsg =
+          decoded['message']?.toString().trim() ??
           decoded['error']?.toString().trim() ??
           'Registration failed (HTTP ${response.statusCode}).';
       throw AuthException(errMsg);
@@ -295,15 +320,63 @@ class AuthService {
     final remoteUser = decoded['user'] is Map<String, dynamic>
         ? decoded['user'] as Map<String, dynamic>
         : (decoded['data'] is Map<String, dynamic>
-            ? decoded['data'] as Map<String, dynamic>
-            : const <String, dynamic>{});
-    final userId = (remoteUser['_id'] ??
-            remoteUser['id'] ??
-            'user_${now.millisecondsSinceEpoch}_${cleanUsername.hashCode.abs()}')
-        .toString();
-    final token = (decoded['token'] ??
-            'session_${userId}_${now.millisecondsSinceEpoch}')
-        .toString();
+              ? decoded['data'] as Map<String, dynamic>
+              : const <String, dynamic>{});
+    final userId =
+        (remoteUser['_id'] ??
+                remoteUser['id'] ??
+                'user_${now.millisecondsSinceEpoch}_${cleanUsername.hashCode.abs()}')
+            .toString();
+    final token =
+        (decoded['token'] ?? 'session_${userId}_${now.millisecondsSinceEpoch}')
+            .toString();
+
+    final remoteFrameData = UserProfile.normalizeMediaMap(
+      remoteUser['frameData'] is Map
+          ? Map<String, dynamic>.from(remoteUser['frameData'] as Map)
+          : null,
+      baseUrlOverride: activeBase,
+    );
+    final rawRemoteCustom = remoteUser['customDetails'] is Map
+        ? Map<String, dynamic>.from(remoteUser['customDetails'] as Map)
+        : (customDetails != null
+              ? Map<String, dynamic>.from(customDetails)
+              : null);
+    final normalizedCustom = UserProfile.normalizeMediaMap(
+      rawRemoteCustom,
+      baseUrlOverride: activeBase,
+    );
+    final rawPhotoCandidate = UserProfile.resolvePrimaryPhotoUrl(
+      remoteUser,
+      frameData: remoteFrameData,
+      customDetails: normalizedCustom,
+      fallbackPhotoUrl:
+          customDetails?['photo']?.toString() ??
+          customDetails?['left_side_photo']?.toString() ??
+          customDetails?['profilePhoto']?.toString(),
+    );
+    final resolvedRegPhoto = rawPhotoCandidate == null
+        ? null
+        : (rawPhotoCandidate.startsWith('data:')
+              ? rawPhotoCandidate
+              : AppConfigService.instance.resolveMediaUrl(
+                  rawPhotoCandidate,
+                  baseUrlOverride: activeBase,
+                ));
+    final cleanRegCustom = UserProfile.isRemoteMediaUrl(resolvedRegPhoto)
+        ? UserProfile.stripTemporaryRawPhotos(
+            normalizedCustom,
+            serverPhotoUrl: resolvedRegPhoto,
+          )
+        : normalizedCustom;
+    final regProfileData = remoteUser['profileData'] is Map
+        ? Map<String, dynamic>.from(remoteUser['profileData'] as Map)
+        : null;
+    final regPersonalFrames = _extractPersonalFrames(
+      remoteUser,
+      regProfileData,
+      baseUrlOverride: activeBase,
+    );
 
     final newProfile = UserProfile(
       userId: userId,
@@ -315,11 +388,12 @@ class AuthService {
       acceptedLegalVersion: acceptedLegalVersion,
       acceptedLegalTimestamp: now,
       userCategory: userCategory,
-      customDetails: customDetails != null
-          ? Map<String, dynamic>.from(customDetails)
-          : null,
-      profilePhotoUrl: customDetails?['left_side_photo']?.toString() ??
-          customDetails?['profilePhoto']?.toString(),
+      userCategories: userCategories ?? [],
+      customDetails: cleanRegCustom,
+      frameData: remoteFrameData,
+      personalFrames: regPersonalFrames,
+      profilePhotoUrl: resolvedRegPhoto,
+      uniqueId: (decoded['uniqueId'] ?? remoteUser['uniqueId'])?.toString(),
     );
 
     final users = await _getAllUsers();
@@ -338,8 +412,12 @@ class AuthService {
         force: true,
       ),
     );
+    unawaited(
+      FirebaseNotificationService.instance.consumePendingNotificationTap(),
+    );
 
-    return newProfile;
+    final refreshedAfterRegister = await _refreshUserFromDetails(userId);
+    return refreshedAfterRegister ?? newProfile;
   }
 
   /// Logs in a user with username and password.
@@ -349,7 +427,10 @@ class AuthService {
     bool rememberMe = true,
   }) async {
     final cleanUsername = username.trim();
-    final activeBase = AppConfigService.instance.serverBaseUrl.replaceAll(RegExp(r'/+$'), '');
+    final activeBase = AppConfigService.instance.serverBaseUrl.replaceAll(
+      RegExp(r'/+$'),
+      '',
+    );
     final candidateBases = <String>{
       activeBase,
       'http://panchayat.kparkit.com',
@@ -384,59 +465,73 @@ class AuthService {
           final userObj = decoded['user'] as Map<String, dynamic>?;
 
           if (userObj != null) {
-            final userId = userObj['_id']?.toString() ?? userObj['id']?.toString() ?? cleanUsername;
-            final name = userObj['name']?.toString() ?? userObj['fullName']?.toString() ?? cleanUsername;
+            final userId =
+                userObj['_id']?.toString() ??
+                userObj['id']?.toString() ??
+                cleanUsername;
+            final name =
+                userObj['name']?.toString() ??
+                userObj['fullName']?.toString() ??
+                cleanUsername;
             final village = userObj['village']?.toString() ?? '';
             final district = userObj['district']?.toString() ?? '';
-            final occupation = userObj['occupation']?.toString() ?? '';
             final frameData = userObj['frameData'] is Map
                 ? Map<String, dynamic>.from(userObj['frameData'] as Map)
                 : null;
             final rawCustom = userObj['customDetails'] is Map
                 ? Map<String, dynamic>.from(userObj['customDetails'] as Map)
                 : (frameData?['customDetails'] is Map
-                    ? Map<String, dynamic>.from(
-                        frameData!['customDetails'] as Map,
-                      )
-                    : null);
-            final userCategory = userObj['userCategory']?.toString() ??
+                      ? Map<String, dynamic>.from(
+                          frameData!['customDetails'] as Map,
+                        )
+                      : null);
+            final userCategory =
+                userObj['userCategory']?.toString() ??
                 frameData?['userCategory']?.toString();
 
-            String? pickNonEmpty(List<dynamic> candidates) {
-              for (final c in candidates) {
-                final s = c?.toString().trim() ?? '';
-                if (s.isNotEmpty) return s;
-              }
-              return null;
-            }
-
-            final rawProfileImage = pickNonEmpty([
-              userObj['profileImage'],
-              userObj['image'],
-              userObj['profilePhoto'],
-              userObj['photo'],
-            ]);
-            final isPlaceholderAvatar = rawProfileImage != null &&
-                rawProfileImage.contains('ui-avatars.com');
-            final photoUrl = pickNonEmpty([
-              if (!isPlaceholderAvatar) rawProfileImage,
-              rawCustom?['left_side_photo'],
-              frameData?['userPhoto'],
-              rawProfileImage,
-            ]);
+            final photoUrl = UserProfile.resolvePrimaryPhotoUrl(
+              userObj,
+              frameData: frameData,
+              customDetails: rawCustom,
+            );
+            final resolvedPhotoUrl = photoUrl == null
+                ? null
+                : AppConfigService.instance.resolveMediaUrl(
+                    photoUrl,
+                    baseUrlOverride: base,
+                  );
+            final profileData = userObj['profileData'] is Map
+                ? Map<String, dynamic>.from(userObj['profileData'] as Map)
+                : null;
+            final personalFrames = _extractPersonalFrames(userObj, profileData);
             final now = DateTime.now();
-            final expiry = rememberMe ? now.add(const Duration(days: 30)) : now.add(const Duration(days: 1));
+            final expiry = rememberMe
+                ? now.add(const Duration(days: 30))
+                : now.add(const Duration(days: 1));
 
             if (token != null) {
-              await _sessionService.saveSession(token: token, userId: userId, expiry: expiry);
+              await _sessionService.saveSession(
+                token: token,
+                userId: userId,
+                expiry: expiry,
+              );
             }
+
+            final normalizedFrameData = UserProfile.normalizeMediaMap(
+              frameData,
+              baseUrlOverride: base,
+            );
+            final normalizedCustomDetails = UserProfile.normalizeMediaMap(
+              rawCustom,
+              baseUrlOverride: base,
+            );
 
             final profile = UserProfile(
               userId: userId,
               fullName: name,
               username: cleanUsername,
-              displayName: occupation.isNotEmpty ? '$name ($occupation)' : name,
-              profilePhotoUrl: photoUrl,
+              displayName: name,
+              profilePhotoUrl: resolvedPhotoUrl,
               passwordHash: hashPassword(password),
               villageCity: village,
               state: district,
@@ -444,7 +539,13 @@ class AuthService {
               createdAt: now,
               acceptedLegalTimestamp: now,
               userCategory: userCategory,
-              customDetails: rawCustom,
+              userCategories: _extractStringList(userObj['userCategories']),
+              customDetails: normalizedCustomDetails,
+              frameData: normalizedFrameData,
+              personalFrames: personalFrames,
+              uniqueId:
+                  userObj['uniqueId']?.toString() ??
+                  decoded['uniqueId']?.toString(),
             );
 
             // Cache profile locally
@@ -454,6 +555,21 @@ class AuthService {
 
             // Lock in working server base URL and sync FCM token for party notifications
             await AppConfigService.instance.setServerBaseUrl(base);
+            final rawAccountStatus =
+                userObj['accountStatus'] ?? decoded['accountStatus'];
+            if (rawAccountStatus is Map) {
+              SubscriptionService.instance.updateFromMap({
+                ...Map<String, dynamic>.from(rawAccountStatus),
+                if (userObj['isUnlimitedPremium'] == true)
+                  'isUnlimitedPremium': true,
+              });
+            } else if (userObj['isUnlimitedPremium'] == true) {
+              SubscriptionService.instance.updateFromMap({
+                'isUnlimitedPremium': true,
+                'planStatus': 'active',
+              });
+            }
+            unawaited(SubscriptionService.instance.fetchLimits());
             if (token != null) {
               unawaited(
                 FirebaseNotificationService.instance.syncDeviceTokenWithBackend(
@@ -462,6 +578,10 @@ class AuthService {
                 ),
               );
             }
+            unawaited(
+              FirebaseNotificationService.instance
+                  .consumePendingNotificationTap(),
+            );
 
             return profile;
           }
@@ -492,8 +612,14 @@ class AuthService {
     // Save active session
     final now = DateTime.now();
     final token = 'session_${user.userId}_${now.millisecondsSinceEpoch}';
-    final expiry = rememberMe ? now.add(const Duration(days: 30)) : now.add(const Duration(days: 1));
-    await _sessionService.saveSession(token: token, userId: user.userId, expiry: expiry);
+    final expiry = rememberMe
+        ? now.add(const Duration(days: 30))
+        : now.add(const Duration(days: 1));
+    await _sessionService.saveSession(
+      token: token,
+      userId: user.userId,
+      expiry: expiry,
+    );
 
     return user;
   }
@@ -501,11 +627,15 @@ class AuthService {
   /// Submits an account recovery / password reset request.
   /// Enforces rate limiting (max 3 requests per 15 minutes per username),
   /// protects against username enumeration, and generates a unique trackable reference ID.
-  Future<RecoveryRequest> submitRecoveryRequest({required String username}) async {
+  Future<RecoveryRequest> submitRecoveryRequest({
+    required String username,
+  }) async {
     final cleanUsername = username.trim().toLowerCase();
 
     if (!isUsernameFormatValid(cleanUsername)) {
-      throw AuthException('Username must be 3-30 characters (letters, numbers, underscore).');
+      throw AuthException(
+        'Username must be 3-30 characters (letters, numbers, underscore).',
+      );
     }
 
     final prefs = await _getPrefs();
@@ -514,15 +644,21 @@ class AuthService {
     // Rate limiting: max 3 requests within 15 minutes for the same username
     final now = DateTime.now();
     final recentWindow = now.subtract(const Duration(minutes: 15));
-    final recentRequests = allRequests.where((req) =>
-        req.username.toLowerCase() == cleanUsername && req.createdAt.isAfter(recentWindow));
+    final recentRequests = allRequests.where(
+      (req) =>
+          req.username.toLowerCase() == cleanUsername &&
+          req.createdAt.isAfter(recentWindow),
+    );
 
     if (recentRequests.length >= 3) {
-      throw AuthException('Too many recovery requests. Please wait a few minutes before trying again.');
+      throw AuthException(
+        'Too many recovery requests. Please wait a few minutes before trying again.',
+      );
     }
 
     // Generate unique reference ID
-    final randomSuffix = (10000 + (now.millisecondsSinceEpoch % 90000)).toString();
+    final randomSuffix = (10000 + (now.millisecondsSinceEpoch % 90000))
+        .toString();
     final referenceId = 'REC-2026-$randomSuffix';
 
     final request = RecoveryRequest(
@@ -549,7 +685,9 @@ class AuthService {
 
     try {
       final decoded = jsonDecode(jsonString) as List<dynamic>;
-      return decoded.map((e) => RecoveryRequest.fromJson(e as Map<String, dynamic>)).toList();
+      return decoded
+          .map((e) => RecoveryRequest.fromJson(e as Map<String, dynamic>))
+          .toList();
     } catch (_) {
       return [];
     }
@@ -623,10 +761,248 @@ class AuthService {
   }
 
   /// Retrieves the currently authenticated user based on active session.
-  Future<UserProfile?> getCurrentUser() async {
+  /// When [refreshRemote] is true and a backend JWT exists, refreshes from `GET /api/details`
+  /// so admin-uploaded cutout photos, personal frames, and profile changes appear immediately.
+  Future<UserProfile?> getCurrentUser({bool refreshRemote = true}) async {
     final userId = await _sessionService.getUserId();
     if (userId == null || userId.isEmpty) return null;
+    if (SubscriptionService.instance.currentStatus == null) {
+      unawaited(SubscriptionService.instance.fetchLimits());
+    }
+    if (refreshRemote) {
+      final refreshed = await _refreshUserFromDetails(userId);
+      if (refreshed != null) return refreshed;
+    }
     return getUserById(userId);
+  }
+
+  Future<UserProfile?> _refreshUserFromDetails(String fallbackUserId) async {
+    try {
+      final token = (await _sessionService.getAuthToken())?.trim();
+      if (token == null || token.isEmpty || token.startsWith('session_')) {
+        return null;
+      }
+      final base = AppConfigService.instance.serverBaseUrl.replaceAll(
+        RegExp(r'/+$'),
+        '',
+      );
+      final rawJwt = token
+          .replaceFirst(RegExp(r'^Bearer\s+', caseSensitive: false), '')
+          .trim();
+      var res = await _httpClient
+          .get(
+            Uri.parse('$base/api/details'),
+            headers: {
+              'Accept': 'application/json',
+              'Cache-Control': 'no-cache, no-store, must-revalidate',
+              'Pragma': 'no-cache',
+              'Authorization': 'Bearer $rawJwt',
+            },
+          )
+          .timeout(const Duration(seconds: 8));
+      if ((res.statusCode == 400 || res.statusCode == 401) &&
+          rawJwt.isNotEmpty) {
+        res = await _httpClient
+            .get(
+              Uri.parse('$base/api/details'),
+              headers: {
+                'Accept': 'application/json',
+                'Cache-Control': 'no-cache, no-store, must-revalidate',
+                'Pragma': 'no-cache',
+                'Authorization': rawJwt,
+              },
+            )
+            .timeout(const Duration(seconds: 8));
+      }
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
+
+      final decoded = jsonDecode(res.body);
+      if (decoded is! Map<String, dynamic>) return null;
+      final userObj = decoded['user'] is Map<String, dynamic>
+          ? decoded['user'] as Map<String, dynamic>
+          : (decoded['data'] is Map<String, dynamic>
+                ? decoded['data'] as Map<String, dynamic>
+                : decoded);
+
+      final updatedStatus = SubscriptionService.instance.updateFromMap(
+        userObj['accountStatus'] ?? decoded['accountStatus'],
+      );
+      if (updatedStatus == null) {
+        unawaited(SubscriptionService.instance.fetchLimits());
+      }
+
+      final userId =
+          userObj['_id']?.toString() ??
+          userObj['id']?.toString() ??
+          fallbackUserId;
+      final existing =
+          await getUserById(userId) ?? await getUserById(fallbackUserId);
+
+      final frameData = userObj['frameData'] is Map
+          ? Map<String, dynamic>.from(userObj['frameData'] as Map)
+          : null;
+      final rawCustom = userObj['customDetails'] is Map
+          ? Map<String, dynamic>.from(userObj['customDetails'] as Map)
+          : (frameData?['customDetails'] is Map
+                ? Map<String, dynamic>.from(frameData!['customDetails'] as Map)
+                : existing?.customDetails);
+      final profileData = userObj['profileData'] is Map
+          ? Map<String, dynamic>.from(userObj['profileData'] as Map)
+          : null;
+
+      String? pickNonEmpty(List<dynamic> candidates) {
+        for (final c in candidates) {
+          final s = c?.toString().trim() ?? '';
+          if (s.isNotEmpty) return s;
+        }
+        return null;
+      }
+
+      final photoUrl = UserProfile.resolvePrimaryPhotoUrl(
+        userObj,
+        frameData: frameData,
+        customDetails: rawCustom,
+        fallbackPhotoUrl: existing?.profilePhotoUrl,
+      );
+      final resolvedPhotoUrl = photoUrl == null
+          ? null
+          : AppConfigService.instance.resolveMediaUrl(
+              photoUrl,
+              baseUrlOverride: base,
+            );
+
+      final normalizedFrameData = UserProfile.normalizeMediaMap(
+        frameData,
+        baseUrlOverride: base,
+      );
+      var normalizedCustom = UserProfile.normalizeMediaMap(
+        rawCustom,
+        baseUrlOverride: base,
+      );
+      if (UserProfile.isRemoteMediaUrl(resolvedPhotoUrl)) {
+        normalizedCustom = UserProfile.stripTemporaryRawPhotos(
+          normalizedCustom,
+          serverPhotoUrl: resolvedPhotoUrl,
+        );
+      }
+
+      final name =
+          pickNonEmpty([
+            userObj['name'],
+            userObj['fullName'],
+            normalizedFrameData?['userName'],
+            normalizedFrameData?['name'],
+            existing?.fullName,
+          ]) ??
+          '';
+      final mobile = pickNonEmpty([
+        userObj['mobile'],
+        userObj['mobileNumber'],
+        userObj['phone'],
+        normalizedFrameData?['mobile'],
+        normalizedFrameData?['phone'],
+        normalizedCustom?['mobile'],
+        existing?.effectiveMobile,
+      ]);
+      final village =
+          pickNonEmpty([
+            userObj['village'],
+            normalizedFrameData?['village'],
+            normalizedCustom?['village'],
+            existing?.villageCity,
+          ]) ??
+          '';
+      final district =
+          pickNonEmpty([
+            userObj['district'],
+            normalizedFrameData?['district'],
+            normalizedCustom?['district'],
+            existing?.state,
+          ]) ??
+          '';
+      final occupation =
+          pickNonEmpty([
+            userObj['designation'],
+            userObj['occupation'],
+            normalizedFrameData?['designation'],
+            normalizedFrameData?['occupation'],
+            normalizedCustom?['designation'],
+            normalizedCustom?['occupation'],
+          ]) ??
+          '';
+      final logo = pickNonEmpty([
+        normalizedFrameData?['party_logo'],
+        normalizedFrameData?['partyLogo'],
+        normalizedFrameData?['logo'],
+        normalizedCustom?['party_logo'],
+        normalizedCustom?['partyLogo'],
+        normalizedCustom?['logo'],
+      ]);
+      final syncedFrameData = <String, dynamic>{
+        ...?normalizedFrameData,
+        if (name.isNotEmpty) 'userName': name,
+        if (name.isNotEmpty) 'name': name,
+        'mobile': ?mobile,
+        if (occupation.isNotEmpty) 'designation': occupation,
+        if (resolvedPhotoUrl != null && resolvedPhotoUrl.isNotEmpty)
+          'userPhoto': resolvedPhotoUrl,
+        'logo': ?logo,
+        'party_logo': ?logo,
+      };
+      final personalFrames = _extractPersonalFrames(
+        userObj,
+        profileData,
+        baseUrlOverride: base,
+      );
+
+      final updated =
+          (existing ??
+                  UserProfile(
+                    userId: userId,
+                    fullName: name,
+                    username:
+                        pickNonEmpty([
+                          userObj['mobile'],
+                          userObj['username'],
+                          normalizedFrameData?['mobile'],
+                        ]) ??
+                        userId,
+                    passwordHash: '',
+                    createdAt: DateTime.now(),
+                    acceptedLegalTimestamp: DateTime.now(),
+                  ))
+              .copyWith(
+                userId: userId,
+                fullName: name.isNotEmpty ? name : existing?.fullName,
+                displayName: name.isNotEmpty ? name : existing?.displayName,
+                profilePhotoUrl: resolvedPhotoUrl,
+                villageCity: village,
+                state: district,
+                userCategory:
+                    userObj['userCategory']?.toString() ??
+                    frameData?['userCategory']?.toString(),
+                userCategories: _extractStringList(userObj['userCategories']),
+                customDetails: normalizedCustom,
+                frameData: syncedFrameData.isNotEmpty
+                    ? syncedFrameData
+                    : existing?.frameData,
+                personalFrames: personalFrames.isNotEmpty
+                    ? personalFrames
+                    : existing?.personalFrames,
+                uniqueId:
+                    userObj['uniqueId']?.toString() ??
+                    decoded['uniqueId']?.toString(),
+                updatedAt: DateTime.now(),
+              );
+
+      final users = await _getAllUsers();
+      users[updated.username.toLowerCase()] = updated;
+      await _saveAllUsers(users);
+      return updated;
+    } catch (e) {
+      debugPrint('[AuthService] _refreshUserFromDetails error: $e');
+      return null;
+    }
   }
 
   /// Validates, compresses, and securely stores a user's profile photo.
@@ -644,7 +1020,8 @@ class AuthService {
 
     // 2. Validate format
     final cleanName = fileName.toLowerCase().trim();
-    final isSupported = cleanName.endsWith('.png') ||
+    final isSupported =
+        cleanName.endsWith('.png') ||
         cleanName.endsWith('.jpg') ||
         cleanName.endsWith('.jpeg') ||
         cleanName.endsWith('.webp');
@@ -664,15 +1041,279 @@ class AuthService {
     return 'data:$mimeType;base64,$base64String';
   }
 
+  Future<http.Response?> _authorizedPost(
+    String path,
+    Map<String, dynamic> body,
+  ) async {
+    final token = (await _sessionService.getAuthToken())?.trim();
+    if (token == null || token.isEmpty || token.startsWith('session_')) {
+      return null;
+    }
+    final base = AppConfigService.instance.serverBaseUrl.replaceAll(
+      RegExp(r'/+$'),
+      '',
+    );
+    final rawJwt = token
+        .replaceFirst(RegExp(r'^Bearer\s+', caseSensitive: false), '')
+        .trim();
+    final uri = Uri.parse('$base$path');
+    final encodedBody = jsonEncode(body);
+    var res = await _httpClient
+        .post(
+          uri,
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $rawJwt',
+          },
+          body: encodedBody,
+        )
+        .timeout(const Duration(seconds: 15));
+    if ((res.statusCode == 400 || res.statusCode == 401) && rawJwt.isNotEmpty) {
+      res = await _httpClient
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'Authorization': rawJwt,
+            },
+            body: encodedBody,
+          )
+          .timeout(const Duration(seconds: 15));
+    }
+    return res;
+  }
+
+  /// Sends a profile update payload to `POST /api/user/updateprofile`, parses
+  /// `data.profileImage` / `data.user`, and updates the local user record.
+  Future<UserProfile> _applyRemoteProfileUpdate({
+    required UserProfile baseUser,
+    required Map<String, dynamic> payload,
+    String? fallbackPhotoUrl,
+  }) async {
+    final base = AppConfigService.instance.serverBaseUrl.replaceAll(
+      RegExp(r'/+$'),
+      '',
+    );
+    final res = await _authorizedPost('/api/user/updateprofile', payload);
+    Map<String, dynamic>? returnedUserObj;
+    String? resolvedPhoto = fallbackPhotoUrl;
+
+    if (res != null) {
+      Map<String, dynamic>? decodedMap;
+      try {
+        final rawDecoded = jsonDecode(res.body);
+        if (rawDecoded is Map) {
+          decodedMap = Map<String, dynamic>.from(rawDecoded);
+        }
+      } catch (_) {}
+
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        final serverMsg = decodedMap?['message']?.toString().trim();
+        throw AuthException(
+          (serverMsg != null && serverMsg.isNotEmpty)
+              ? serverMsg
+              : 'Failed to update profile (${res.statusCode}).',
+        );
+      }
+
+      if (decodedMap != null) {
+        final dataObj = decodedMap['data'] is Map
+            ? Map<String, dynamic>.from(decodedMap['data'] as Map)
+            : decodedMap;
+        returnedUserObj = dataObj['user'] is Map
+            ? Map<String, dynamic>.from(dataObj['user'] as Map)
+            : (decodedMap['user'] is Map
+                  ? Map<String, dynamic>.from(decodedMap['user'] as Map)
+                  : null);
+
+        final rawPhoto =
+            dataObj['profileImage'] ??
+            returnedUserObj?['profileImage'] ??
+            returnedUserObj?['image'] ??
+            decodedMap['profileImage'];
+        final rawPhotoStr = rawPhoto?.toString().trim() ?? '';
+        if (rawPhotoStr.isNotEmpty) {
+          resolvedPhoto = AppConfigService.instance.resolveMediaUrl(
+            rawPhotoStr,
+            baseUrlOverride: base,
+          );
+        }
+      }
+    }
+
+    final mergedFrameData = UserProfile.normalizeMediaMap(<String, dynamic>{
+      ...?baseUser.frameData,
+      if (returnedUserObj?['frameData'] is Map)
+        ...Map<String, dynamic>.from(returnedUserObj!['frameData'] as Map),
+      if (payload['frameData'] is Map)
+        ...Map<String, dynamic>.from(payload['frameData'] as Map),
+    }, baseUrlOverride: base);
+    final payloadFrameData = payload['frameData'] is Map
+        ? Map<String, dynamic>.from(payload['frameData'] as Map)
+        : const <String, dynamic>{};
+    final latestName =
+        (returnedUserObj?['name'] ??
+                returnedUserObj?['fullName'] ??
+                payload['name'])
+            ?.toString()
+            .trim();
+    if (latestName != null && latestName.isNotEmpty) {
+      mergedFrameData?['userName'] = latestName;
+      mergedFrameData?['name'] = latestName;
+    }
+    for (final key in const ['mobile', 'designation', 'logo', 'party_logo']) {
+      final value = payloadFrameData[key] ?? payload[key];
+      if (value != null && value.toString().trim().isNotEmpty) {
+        mergedFrameData?[key] = value;
+      }
+    }
+    if (resolvedPhoto != null && resolvedPhoto.isNotEmpty) {
+      (mergedFrameData ?? <String, dynamic>{})['userPhoto'] = resolvedPhoto;
+    }
+
+    var mergedCustom = UserProfile.normalizeMediaMap(
+      returnedUserObj?['customDetails'] is Map
+          ? Map<String, dynamic>.from(returnedUserObj!['customDetails'] as Map)
+          : baseUser.customDetails,
+      baseUrlOverride: base,
+    );
+    if (resolvedPhoto != null && resolvedPhoto.isNotEmpty) {
+      if (UserProfile.isRemoteMediaUrl(resolvedPhoto)) {
+        mergedCustom = UserProfile.stripTemporaryRawPhotos(
+          mergedCustom,
+          serverPhotoUrl: resolvedPhoto,
+        );
+      } else if (mergedCustom != null) {
+        mergedCustom = Map<String, dynamic>.from(mergedCustom);
+        mergedCustom['userPhoto'] = resolvedPhoto;
+        mergedCustom['photo'] = resolvedPhoto;
+        if (mergedCustom.containsKey('left_side_photo')) {
+          mergedCustom['left_side_photo'] = resolvedPhoto;
+        }
+        if (mergedCustom.containsKey('leftSidePhoto')) {
+          mergedCustom['leftSidePhoto'] = resolvedPhoto;
+        }
+      }
+    }
+
+    final frameDataToSave = (resolvedPhoto != null && resolvedPhoto.isNotEmpty)
+        ? <String, dynamic>{...?mergedFrameData, 'userPhoto': resolvedPhoto}
+        : mergedFrameData;
+
+    final updatedFullName =
+        returnedUserObj?['name']?.toString().trim().isNotEmpty == true
+        ? returnedUserObj!['name'].toString().trim()
+        : (returnedUserObj?['fullName']?.toString().trim().isNotEmpty == true
+              ? returnedUserObj!['fullName'].toString().trim()
+              : baseUser.fullName);
+    final updatedVillage =
+        returnedUserObj?['village']?.toString().trim().isNotEmpty == true
+        ? returnedUserObj!['village'].toString().trim()
+        : baseUser.villageCity;
+    final updatedDistrict =
+        returnedUserObj?['district']?.toString().trim().isNotEmpty == true
+        ? returnedUserObj!['district'].toString().trim()
+        : baseUser.state;
+
+    final updatedCategories = returnedUserObj?['userCategories'] is List
+        ? _extractStringList(returnedUserObj!['userCategories'])
+        : (payload['userCategories'] is List
+              ? _extractStringList(payload['userCategories'])
+              : baseUser.userCategories);
+    final updatedCategory =
+        returnedUserObj?['userCategory']?.toString().trim().isNotEmpty == true
+        ? returnedUserObj!['userCategory'].toString().trim()
+        : (payload['userCategory']?.toString().trim().isNotEmpty == true
+              ? payload['userCategory'].toString().trim()
+              : (updatedCategories.isNotEmpty
+                    ? updatedCategories.first
+                    : (payload.containsKey('userCategory')
+                          ? ''
+                          : baseUser.userCategory)));
+
+    final updated = baseUser.copyWith(
+      fullName: updatedFullName,
+      displayName: updatedFullName.isNotEmpty
+          ? updatedFullName
+          : baseUser.displayName,
+      villageCity: updatedVillage,
+      state: updatedDistrict,
+      userCategory: updatedCategory,
+      userCategories: updatedCategories,
+      profilePhotoUrl: resolvedPhoto ?? baseUser.profilePhotoUrl,
+      frameData: frameDataToSave,
+      customDetails: mergedCustom,
+      uniqueId: returnedUserObj?['uniqueId']?.toString() ?? baseUser.uniqueId,
+      updatedAt: DateTime.now(),
+    );
+
+    final users = await _getAllUsers();
+    final existingKey = users.entries
+        .cast<MapEntry<String, UserProfile>?>()
+        .firstWhere(
+          (e) => e?.value.userId == updated.userId,
+          orElse: () => null,
+        )
+        ?.key;
+    users[existingKey ?? updated.username.toLowerCase()] = updated;
+    await _saveAllUsers(users);
+    return updated;
+  }
+
+  /// Uploads a new profile photo to `POST /api/user/updateprofile` and updates
+  /// the local user cache (`profilePhotoUrl` + `frameData['userPhoto']`).
+  Future<UserProfile> updateProfilePhoto({
+    required String userId,
+    required List<int> imageBytes,
+    required String fileName,
+  }) async {
+    final dataUrl = await saveProfilePhoto(
+      userId: userId,
+      imageBytes: imageBytes,
+      fileName: fileName,
+    );
+
+    final users = await _getAllUsers();
+    final existing = users.values.cast<UserProfile?>().firstWhere(
+      (u) => u?.userId == userId,
+      orElse: () => null,
+    );
+    final baseUser =
+        existing ??
+        UserProfile(
+          userId: userId,
+          fullName: 'User',
+          username: userId,
+          passwordHash: '',
+          createdAt: DateTime.now(),
+          acceptedLegalTimestamp: DateTime.now(),
+        );
+
+    final updated = await _applyRemoteProfileUpdate(
+      baseUser: baseUser,
+      payload: {'profileImage': dataUrl},
+      fallbackPhotoUrl: dataUrl,
+    );
+    final refreshed = await _refreshUserFromDetails(userId);
+    return refreshed ?? updated;
+  }
+
   /// Updates personal profile details for an existing user account.
   Future<UserProfile> updateUserProfile({
     required String userId,
     String? fullName,
     String? displayName,
+    String? mobileNumber,
     String? profilePhotoUrl,
     String? villageCity,
     String? state,
+    String? userCategory,
+    List<String>? userCategories,
+    Map<String, dynamic>? customDetails,
     bool? isProfileComplete,
+    bool throwOnRemoteError = false,
   }) async {
     final users = await _getAllUsers();
     final entry = users.entries.firstWhere(
@@ -692,24 +1333,223 @@ class AuthService {
         throw AuthException('Display name cannot be empty.');
       }
       if (cleanDisplay.length < 2 || cleanDisplay.length > 50) {
-        throw AuthException('Display name must be between 2 and 50 characters.');
+        throw AuthException(
+          'Display name must be between 2 and 50 characters.',
+        );
       }
     }
 
+    final effectivePhoto = profilePhotoUrl ?? current.profilePhotoUrl;
+    final baseCustom = customDetails != null
+        ? Map<String, dynamic>.from(customDetails)
+        : (current.customDetails != null
+              ? Map<String, dynamic>.from(current.customDetails!)
+              : null);
+    final cleanCustom = UserProfile.isRemoteMediaUrl(effectivePhoto)
+        ? UserProfile.stripTemporaryRawPhotos(
+            baseCustom,
+            serverPhotoUrl: effectivePhoto,
+          )
+        : baseCustom;
+
+    final effectiveCategories = userCategories ?? current.userCategories;
+    final effectiveCategory =
+        userCategory ??
+        (effectiveCategories.isNotEmpty
+            ? effectiveCategories.first
+            : current.userCategory);
+    String? customValue(List<String> keys) {
+      for (final key in keys) {
+        final value = cleanCustom?[key]?.toString().trim();
+        if (value != null && value.isNotEmpty) return value;
+      }
+      return null;
+    }
+
+    final effectiveMobile = mobileNumber?.trim().isNotEmpty == true
+        ? mobileNumber!.trim()
+        : customValue(const [
+                'mobile',
+                'mobileNumber',
+                'mobile_number',
+                'phone',
+                'phoneNumber',
+              ]) ??
+              current.effectiveMobile;
+    final effectiveDesignation = customValue(const [
+      'designation',
+      'occupation',
+      'post',
+      'role',
+    ]);
+    final effectiveLogo = customValue(const [
+      'logo',
+      'party_logo',
+      'partyLogo',
+      'symbol',
+    ]);
+    final updatedFrameData = <String, dynamic>{
+      ...?current.frameData,
+      'userName': ?fullName?.trim(),
+      'name': ?fullName?.trim(),
+      if (effectiveMobile != null && effectiveMobile.isNotEmpty)
+        'mobile': effectiveMobile,
+      'designation': ?effectiveDesignation,
+      if (effectivePhoto != null && effectivePhoto.isNotEmpty)
+        'userPhoto': effectivePhoto,
+      'logo': ?effectiveLogo,
+      'party_logo': ?effectiveLogo,
+    };
+
     final updated = current.copyWith(
       fullName: fullName != null ? fullName.trim() : current.fullName,
-      displayName: displayName != null ? displayName.trim() : current.displayName,
-      profilePhotoUrl: profilePhotoUrl ?? current.profilePhotoUrl,
-      villageCity: villageCity != null ? villageCity.trim() : current.villageCity,
+      displayName: displayName != null
+          ? displayName.trim()
+          : (fullName != null ? fullName.trim() : current.displayName),
+      profilePhotoUrl: effectivePhoto,
+      villageCity: villageCity != null
+          ? villageCity.trim()
+          : current.villageCity,
       state: state != null ? state.trim() : current.state,
+      userCategory: effectiveCategory,
+      userCategories: effectiveCategories,
       isProfileComplete: isProfileComplete ?? current.isProfileComplete,
+      customDetails: cleanCustom,
+      frameData: updatedFrameData,
       updatedAt: DateTime.now(),
     );
 
     users[entry.key] = updated;
     await _saveAllUsers(users);
 
+    final token = (await _sessionService.getAuthToken())?.trim();
+    if (token != null && token.isNotEmpty && !token.startsWith('session_')) {
+      final remotePayload = <String, dynamic>{
+        'name': ?fullName?.trim(),
+        'mobile': ?mobileNumber?.trim(),
+        'village': ?villageCity?.trim(),
+        'district': ?state?.trim(),
+        'designation': ?effectiveDesignation,
+        'logo': ?effectiveLogo,
+        'frameData': updatedFrameData,
+        'userCategory': ?userCategory,
+        'userCategories': ?userCategories,
+        'customDetails': ?customDetails,
+        'profileImage': ?profilePhotoUrl,
+      };
+      if (remotePayload.isNotEmpty) {
+        try {
+          final remoteUpdated = await _applyRemoteProfileUpdate(
+            baseUser: updated,
+            payload: remotePayload,
+            fallbackPhotoUrl: effectivePhoto,
+          );
+          final refreshed = await _refreshUserFromDetails(userId);
+          return refreshed ?? remoteUpdated;
+        } catch (e) {
+          if (throwOnRemoteError) rethrow;
+          debugPrint('[AuthService] remote updateProfile skipped/failed: $e');
+        }
+      }
+    }
+
+    // Fallback refresh from GET /api/details when needed.
+    final refreshed = await _refreshUserFromDetails(userId);
+    if (refreshed != null) {
+      final merged = refreshed.copyWith(
+        fullName: fullName != null ? fullName.trim() : refreshed.fullName,
+        displayName: displayName != null
+            ? displayName.trim()
+            : (fullName != null ? fullName.trim() : refreshed.displayName),
+        villageCity: villageCity != null
+            ? villageCity.trim()
+            : refreshed.villageCity,
+        state: state != null ? state.trim() : refreshed.state,
+        userCategory: userCategory ?? refreshed.userCategory,
+        userCategories: userCategories ?? refreshed.userCategories,
+        customDetails: customDetails ?? refreshed.customDetails,
+        isProfileComplete: isProfileComplete ?? refreshed.isProfileComplete,
+      );
+      final refreshedUsers = await _getAllUsers();
+      refreshedUsers[merged.username.toLowerCase()] = merged;
+      await _saveAllUsers(refreshedUsers);
+      return merged;
+    }
+
     return updated;
+  }
+
+  /// Extracts a string list from a dynamic value (List or single value).
+  static List<String> _extractStringList(dynamic raw) {
+    if (raw is List) {
+      return raw
+          .map((e) => e?.toString().trim() ?? '')
+          .where((s) => s.isNotEmpty)
+          .toList();
+    }
+    if (raw is String && raw.trim().isNotEmpty) return [raw.trim()];
+    return const [];
+  }
+
+  static List<Map<String, dynamic>> _extractPersonalFrames(
+    Map<String, dynamic> userObj,
+    Map<String, dynamic>? profileData, {
+    String? baseUrlOverride,
+  }) {
+    final result = <Map<String, dynamic>>[];
+    final seenPaths = <String>{};
+
+    void addRawList(dynamic list, String defaultLabel) {
+      if (list is! List) return;
+      for (var i = 0; i < list.length; i++) {
+        final item = list[i];
+        if (item is Map) {
+          final map =
+              UserProfile.normalizeMediaMap(
+                Map<String, dynamic>.from(item),
+                baseUrlOverride: baseUrlOverride,
+              ) ??
+              Map<String, dynamic>.from(item);
+          final rawPath = (map['path'] ?? map['image'] ?? '').toString().trim();
+          if (rawPath.isEmpty) continue;
+          final path = AppConfigService.instance.resolveMediaUrl(
+            rawPath,
+            baseUrlOverride: baseUrlOverride,
+          );
+          if (!seenPaths.add(path)) continue;
+          result.add({
+            ...map,
+            'id': (map['id'] ?? map['_id'] ?? 'personal_${path.hashCode}')
+                .toString(),
+            'path': path,
+            'frameName': (map['frameName'] ?? map['name'] ?? defaultLabel)
+                .toString(),
+            'isPersonalFrame': true,
+            'regions': map['regions'] is List ? map['regions'] : const [],
+          });
+        } else if (item is String && item.trim().isNotEmpty) {
+          final path = AppConfigService.instance.resolveMediaUrl(
+            item.trim(),
+            baseUrlOverride: baseUrlOverride,
+          );
+          if (path.isEmpty || !seenPaths.add(path)) continue;
+          result.add({
+            'id': 'personal_${path.hashCode}',
+            'path': path,
+            'frameName': '$defaultLabel ${result.length + 1}',
+            'isPersonalFrame': true,
+            'regions': const [],
+          });
+        }
+      }
+    }
+
+    addRawList(userObj['personalFrames'], 'Personal Frame');
+    addRawList(profileData?['personalFrames'], 'Personal Frame');
+    addRawList(profileData?['panchayatFrame'], 'Panchayat Frame');
+    addRawList(profileData?['businessFrame'], 'Business Frame');
+    addRawList(profileData?['candidateFrame'], 'Candidate Frame');
+    return result;
   }
 
   /// Logs out the current user, disassociating this device's FCM token from
