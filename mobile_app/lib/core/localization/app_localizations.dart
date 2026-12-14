@@ -402,7 +402,7 @@ class AppStrings {
     required this.personalizePosterTitle,
     required this.yourNameLabel,
     required this.enterYourNameHint,
-    required this.addYourPhotoLabel,
+    required this.registeredPhotoLabel,
     required this.addBusinessLogoLabel,
     required this.businessDetailsLabel,
     required this.businessNameLabel,
@@ -951,7 +951,7 @@ class AppStrings {
   final String personalizePosterTitle;
   final String yourNameLabel;
   final String enterYourNameHint;
-  final String addYourPhotoLabel;
+  final String registeredPhotoLabel;
   final String addBusinessLogoLabel;
   final String businessDetailsLabel;
   final String businessNameLabel;
@@ -1096,11 +1096,11 @@ class AppStrings {
   static final Map<String, AppStrings> _localizedValues = {
     'gu': AppStrings(
       languageName: 'ગુજરાતી',
-      headingPart1: 'તમારા ગામની દરેક વાત,\n',
-      headingPart2Prefix: 'હવે ',
-      headingHighlight: 'સુંદર પોસ્ટ',
+      headingPart1: 'હવે તમારી દરેક પોસ્ટ બનાવો સરળતાથી –\n',
+      headingPart2Prefix: '',
+      headingHighlight: 'પંચાયત પોસ્ટ',
       headingPart2Suffix: ' સાથે!',
-      subtitle: 'તમારા ગામ, પંચાયત અને સમાજ માટે સુંદર પોસ્ટર બનાવો.\nતૈયાર ટેમ્પલેટ પસંદ કરો અથવા AI ની મદદથી\nતમારી પોતાની પોસ્ટ બનાવો.',
+      subtitle: 'તહેવારો હોય, સરકારી યોજનાઓ હોય, સરકારી જાહેરાતો હોય કે રાજકીય અને ચૂંટણી સંબંધિત પ્રસંગો – હવે દરેક પ્રસંગ માટે મેળવો આકર્ષક અને પ્રોફેશનલ તૈયાર ઈમેજ.',
       primaryButton: 'ચાલો શરૂ કરીએ',
       secondaryButtonPrefix: 'પહેલેથી એકાઉન્ટ છે? ',
       secondaryButtonAction: 'Login',
@@ -1494,7 +1494,7 @@ class AppStrings {
       personalizePosterTitle: 'તમારું પોસ્ટર પર્સનલાઇઝ કરો',
       yourNameLabel: 'તમારું નામ (Your Name)',
       enterYourNameHint: 'તમારું નામ દાખલ કરો',
-      addYourPhotoLabel: 'તમારો ફોટો ઉમેરો',
+      registeredPhotoLabel: 'નોંધાયેલો ફોટો',
       addBusinessLogoLabel: 'તમારો બિઝનેસ લોગો ઉમેરો',
       businessDetailsLabel: 'બિઝનેસ વિગતો',
       businessNameLabel: 'બિઝનેસ નામ',
@@ -1633,11 +1633,11 @@ class AppStrings {
     ),
     'hi': AppStrings(
       languageName: 'हिंदी',
-      headingPart1: 'आपके गांव की हर बात,\n',
-      headingPart2Prefix: 'अब ',
-      headingHighlight: 'सुंदर पोस्ट',
+      headingPart1: 'अब अपनी हर पोस्ट बनाएं आसानी से –\n',
+      headingPart2Prefix: '',
+      headingHighlight: 'पंचायत पोस्ट',
       headingPart2Suffix: ' के साथ!',
-      subtitle: 'अपने गांव, पंचायत और समाज के लिए सुंदर पोस्टर बनाएं।\nतैयार टेम्पलेट चुनें या AI की मदद से\nअपनी खुद की पोस्ट बनाएं।',
+      subtitle: 'त्योहार हों, सरकारी योजनाएं हों, सरकारी घोषणाएं हों या राजनीतिक और चुनाव से जुड़े अवसर – अब हर अवसर के लिए पाएं आकर्षक और प्रोफेशनल तैयार इमेज।',
       primaryButton: 'शुरू करें',
       secondaryButtonPrefix: 'पहले से खाता है? ',
       secondaryButtonAction: 'Login',
@@ -2031,7 +2031,7 @@ class AppStrings {
       personalizePosterTitle: 'अपना पोस्टर निजीकृत करें',
       yourNameLabel: 'आपका नाम (Your Name)',
       enterYourNameHint: 'अपना नाम दर्ज करें',
-      addYourPhotoLabel: 'अपनी फोटो जोड़ें',
+      registeredPhotoLabel: 'पंजीकृत फ़ोटो',
       addBusinessLogoLabel: 'अपना व्यवसाय लोगो जोड़ें',
       businessDetailsLabel: 'व्यावसायिक विवरण',
       businessNameLabel: 'व्यवसाय का नाम',
@@ -2170,11 +2170,11 @@ class AppStrings {
     ),
     'en': AppStrings(
       languageName: 'English',
-      headingPart1: 'Every voice of your village,\n',
-      headingPart2Prefix: 'now with a ',
-      headingHighlight: 'beautiful post',
+      headingPart1: 'Now create every post easily –\n',
+      headingPart2Prefix: 'with ',
+      headingHighlight: 'Panchayat Post',
       headingPart2Suffix: '!',
-      subtitle: 'Create stunning posters for your village, panchayat, and community.\nChoose ready templates or create your own post\nwith the help of AI.',
+      subtitle: 'Whether it is festivals, government schemes, official announcements, or political and election occasions – get attractive, professional ready-made images for every occasion.',
       primaryButton: "Let's Get Started",
       secondaryButtonPrefix: 'Already have an account? ',
       secondaryButtonAction: 'Login',
@@ -2568,7 +2568,7 @@ class AppStrings {
       personalizePosterTitle: 'Personalize Your Poster',
       yourNameLabel: 'Your Name',
       enterYourNameHint: 'Enter your name',
-      addYourPhotoLabel: 'Add Your Photo',
+      registeredPhotoLabel: 'Registered Photo',
       addBusinessLogoLabel: 'Add Your Business Logo',
       businessDetailsLabel: 'Business Details',
       businessNameLabel: 'Business Name',
