@@ -157,6 +157,7 @@ const all = async (userId) => {
           pipeline: [
             { $match: { $expr: { $eq: ["$subcategoryId", "$$subId"] } } },
             { $sort: { createdAt: -1 } },
+            { $limit: 6 },
           ],
           as: "images",
         },
@@ -189,7 +190,9 @@ const all = async (userId) => {
             ...sub._doc,
             // images: shuffle(subimages).slice(0, 10),
 
-            images: isTrending ? subimages : shuffle(subimages),
+            images: isTrending
+              ? subimages.slice(0, 6)
+              : shuffle(subimages).slice(0, 6),
           });
           return true;
         })
@@ -220,6 +223,9 @@ const all = async (userId) => {
             },
             {
               $sort: { createdAt: -1 },
+            },
+            {
+              $limit: 6,
             },
           ],
         },

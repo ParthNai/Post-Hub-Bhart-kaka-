@@ -71,6 +71,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
   final Map<String, Map<String, dynamic>> _greetingTemplateDetails = {};
   final ValueNotifier<int> _dataRevision = ValueNotifier<int>(0);
   bool _didLoadFrames = false;
+  bool _didLoadFullCategoryTemplates = false;
   bool _didLoadHeroFestival = false;
   bool _autoOpenFirstTemplate = false;
   bool _didAutoOpen = false;
@@ -382,6 +383,144 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
     _currentFestival =
         widget.festival ?? _festivalService.getFeaturedFestival();
     _loadUserProfile();
+  }
+
+  Future<void> _loadFullCategoryTemplates() async {
+    final subCatId = _subCategoryId?.trim() ?? '';
+    final greetingId = _currentFestival.greetingId?.trim() ?? '';
+    if (subCatId.isEmpty && greetingId.isEmpty) return;
+
+    try {
+      final base = AppConfigService.instance.serverBaseUrl.replaceAll(
+        RegExp(r'/+$'),
+        '',
+      );
+      final headers = <String, String>{'Accept': 'application/json'};
+      final token = widget.authTokenProvider != null
+          ? await widget.authTokenProvider!()
+          : await SessionService().getAuthToken();
+      if (token != null && token.trim().isNotEmpty) {
+        headers['Authorization'] = token;
+      }
+
+      final client = widget.imageEditorClient ?? http.Client();
+      try {
+        final uri = subCatId.isNotEmpty
+            ? Uri.parse('$base/api/category/subcategory')
+                .replace(queryParameters: {'id': subCatId})
+            : Uri.parse('$base/api/greetings')
+                .replace(queryParameters: {'id': greetingId});
+
+        final res = await client
+            .get(uri, headers: headers)
+            .timeout(const Duration(seconds: 10));
+        if (res.statusCode != 200 || !mounted) return;
+
+        final decoded = jsonDecode(res.body);
+        if (decoded is! Map<String, dynamic>) return;
+
+        final rawData = decoded['data'];
+        List<dynamic> rawImages = const [];
+        if (rawData is List) {
+          rawImages = rawData;
+        } else if (rawData is Map && rawData['images'] is List) {
+          rawImages = rawData['images'] as List<dynamic>;
+        } else if (decoded['images'] is List) {
+          rawImages = decoded['images'] as List<dynamic>;
+        }
+        if (rawImages.isEmpty) return;
+
+        final merged = List<FestivalPosterTemplate>.from(
+          _currentFestival.posterTemplates,
+        );
+        final seenIds = merged
+            .map((t) => t.imageId?.trim() ?? '')
+            .where((id) => id.isNotEmpty)
+            .toSet();
+        final seenPaths = merged
+            .map((t) => _normalizeGreetingPath(t.imageAsset))
+            .where((p) => p.isNotEmpty)
+            .toSet();
+
+        for (var i = 0; i < rawImages.length; i++) {
+          final raw = rawImages[i];
+          if (raw is! Map) continue;
+          final map = Map<String, dynamic>.from(raw);
+          final imgId =
+              (map['_id'] ?? map['imageId'] ?? map['id'] ?? '').toString().trim();
+          final rawPath =
+              (map['path'] ?? map['image'] ?? map['url'] ?? '').toString().trim();
+          final resolvedUrl = AppConfigService.instance.resolveMediaUrl(rawPath);
+          if (resolvedUrl.isEmpty) continue;
+
+          final normPath = _normalizeGreetingPath(resolvedUrl);
+          if ((imgId.isNotEmpty && seenIds.contains(imgId)) ||
+              (normPath.isNotEmpty && seenPaths.contains(normPath))) {
+            continue;
+          }
+          if (imgId.isNotEmpty) seenIds.add(imgId);
+          if (normPath.isNotEmpty) seenPaths.add(normPath);
+
+          final prefix = subCatId.isNotEmpty ? 'subcat_$subCatId' : 'greeting_$greetingId';
+          merged.add(
+            FestivalPosterTemplate(
+              id: imgId.isNotEmpty ? '${prefix}_$imgId' : '${prefix}_full_$i',
+              title: _currentFestival.name,
+              imageAsset: resolvedUrl,
+              regions: map['regions'] is List
+                  ? List<dynamic>.from(map['regions'] as List)
+                  : null,
+              photoRegion: map['photoRegion'] is Map
+                  ? Map<String, dynamic>.from(map['photoRegion'] as Map)
+                  : null,
+              greetingId: greetingId.isNotEmpty ? greetingId : null,
+              imageId: imgId.isNotEmpty ? imgId : null,
+              recommendedFrameId: map['recommendedFrameId']?.toString(),
+              imageWidth: (map['imageWidth'] as num?)?.toDouble() ??
+                  (map['width'] as num?)?.toDouble(),
+              imageHeight: (map['imageHeight'] as num?)?.toDouble() ??
+                  (map['height'] as num?)?.toDouble(),
+              isEditable: true,
+            ),
+          );
+        }
+
+        if (!mounted || merged.length == _currentFestival.posterTemplates.length) {
+          return;
+        }
+        setState(() {
+          _currentFestival = FestivalItem(
+            id: _currentFestival.id,
+            name: _currentFestival.name,
+            nameGu: _currentFestival.nameGu,
+            nameHi: _currentFestival.nameHi,
+            dateDisplay: _currentFestival.dateDisplay,
+            category: _currentFestival.category,
+            categoryName: _currentFestival.categoryName,
+            imageAsset: _currentFestival.imageAsset,
+            isUpcoming: _currentFestival.isUpcoming,
+            isFeatured: _currentFestival.isFeatured,
+            description: _currentFestival.description,
+            keywords: _currentFestival.keywords,
+            templateCount: merged.length,
+            celebrationType: _currentFestival.celebrationType,
+            aboutText: _currentFestival.aboutText,
+            heroBannerAsset: _currentFestival.heroBannerAsset,
+            recommendedFrameId: _currentFestival.recommendedFrameId,
+            posterTemplates: merged,
+            isAnnouncement: _currentFestival.isAnnouncement,
+            isEditable: _currentFestival.isEditable,
+            showInHero: _currentFestival.showInHero,
+            greetingId: _currentFestival.greetingId,
+            isLocked: _currentFestival.isLocked,
+          );
+        });
+      } finally {
+        if (widget.imageEditorClient == null) {
+          client.close();
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadFestivalById(String festivalId) async {
@@ -941,6 +1080,10 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
     if (!_didLoadFrames) {
       _didLoadFrames = true;
       _loadFrames();
+    }
+    if (!_didLoadFullCategoryTemplates) {
+      _didLoadFullCategoryTemplates = true;
+      _loadFullCategoryTemplates();
     }
     if (_autoOpenFirstTemplate &&
         !_didAutoOpen &&
