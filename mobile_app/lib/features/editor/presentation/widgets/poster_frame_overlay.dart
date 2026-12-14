@@ -1030,8 +1030,12 @@ class PosterFrameOverlay extends StatelessWidget {
     return _wrapInteractiveCanvas(frameWidget);
   }
 
-  bool get _isLockedPersonalFrame =>
-      frameId != '__regions_only__' && PosterFrames.isPersonalFrameId(frameId);
+  bool get _isLockedPersonalFrame {
+    if (frameId == '__regions_only__') return false;
+    final def = PosterFrames.findById(frameId);
+    if (def == null || !def.isPersonalFrame) return false;
+    return def.regions == null || def.regions!.isEmpty;
+  }
 
   Widget _wrapInteractiveCanvas(Widget child) {
     if (!enableCanvasPhotoDrag ||

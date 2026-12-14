@@ -1472,6 +1472,10 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                 final isPersonalFrameSelected =
                     selectedFrameId != 'none' &&
                     PosterFrames.isPersonalFrameId(selectedFrameId);
+                final isLockedPersonalFrame =
+                    isPersonalFrameSelected &&
+                    (selectedFrameDefinition?.regions == null ||
+                        selectedFrameDefinition!.regions!.isEmpty);
                 final frameHasEditablePhotoRegion =
                     selectedFrameDefinition?.regions?.any((rawRegion) {
                       if (rawRegion is! Map) return false;
@@ -1506,7 +1510,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                     (selectedFrameDefinition.regions?.isEmpty ?? true);
                 final canAdjustFramePhoto =
                     frameHasEditablePhotoRegion || hasGeneratedFramePhoto;
-                if (!canAdjustFramePhoto || isPersonalFrameSelected) {
+                if (!canAdjustFramePhoto || isLockedPersonalFrame) {
                   adjustFramePhoto = false;
                 }
                 final shouldRenderSelectedFrame =
@@ -1888,13 +1892,13 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                                                       w: canvasWidth,
                                                       h: canvasHeight,
                                                       photoTransform:
-                                                          isPersonalFrameSelected
+                                                          isLockedPersonalFrame
                                                           ? const PosterPhotoTransform()
                                                           : isGreeting
                                                           ? framePhotoTransform
                                                           : photoTransform,
                                                       photoTransformListenable:
-                                                          isPersonalFrameSelected
+                                                          isLockedPersonalFrame
                                                           ? null
                                                           : isGreeting
                                                           ? adjustFramePhoto
@@ -1902,7 +1906,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                                                                 : null
                                                           : photoTransformNotifier,
                                                       onPhotoTransformChanged:
-                                                          isPersonalFrameSelected
+                                                          isLockedPersonalFrame
                                                           ? null
                                                           : isGreeting &&
                                                                 !adjustFramePhoto
@@ -1914,7 +1918,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                                                                         .value =
                                                                     t,
                                                       onPhotoTransformEnd:
-                                                          isPersonalFrameSelected
+                                                          isLockedPersonalFrame
                                                           ? null
                                                           : (
                                                               t,
@@ -1928,7 +1932,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                                                               }
                                                             }),
                                                       enableCanvasPhotoDrag:
-                                                          !isPersonalFrameSelected &&
+                                                          !isLockedPersonalFrame &&
                                                           (!isGreeting ||
                                                               adjustFramePhoto),
                                                     ),
@@ -1979,7 +1983,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                             )
                           else ...[
                             if ((selectedFrameId != 'none' &&
-                                    !isPersonalFrameSelected) ||
+                                    !isLockedPersonalFrame) ||
                                 effectiveHasGreetingPhotoRegion)
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1987,7 +1991,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                                   if (isGreeting &&
                                       effectiveHasGreetingPhotoRegion &&
                                       canAdjustFramePhoto &&
-                                      !isPersonalFrameSelected) ...[
+                                      !isLockedPersonalFrame) ...[
                                     const Text(
                                       'Choose photo to adjust',
                                       style: TextStyle(
