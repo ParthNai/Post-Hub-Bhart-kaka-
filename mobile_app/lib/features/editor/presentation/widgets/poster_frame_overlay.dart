@@ -2553,9 +2553,17 @@ class PosterFrameOverlay extends StatelessWidget {
             defaultColor;
         final rawFontSize = _parseDouble(props['fontSize'] ?? map['fontSize']);
         final baseDesignWidth = imgW > 100 ? imgW : 600.0;
+        final isGreetingTextRegion = frameId == '__regions_only__';
+        final fontRefWidth =
+            (isGreetingTextRegion &&
+                rawFontSize != null &&
+                rawFontSize <= 80 &&
+                baseDesignWidth > 600.0)
+            ? 600.0
+            : baseDesignWidth;
         final fontSize =
             (rawFontSize != null && rawFontSize > 0
-                ? ((rawFontSize / baseDesignWidth) * w).clamp(7.0, 140.0)
+                ? ((rawFontSize / fontRefWidth) * w).clamp(7.0, 140.0)
                 : (rh * 0.55).clamp(8.0, 22.0)) *
             customTextFontScale.clamp(0.6, 1.8);
 
@@ -2638,10 +2646,10 @@ class PosterFrameOverlay extends StatelessWidget {
               : null,
           fontStyle: fontStyle,
           letterSpacing: letterSpacing,
+          height: isGreetingTextRegion ? 1.12 : null,
           shadows: shadows,
         );
 
-        final isGreetingTextRegion = frameId == '__regions_only__';
         final isNameOrDesignationRegion =
             vName == 'username' ||
             vName == 'name' ||
@@ -2701,7 +2709,11 @@ class PosterFrameOverlay extends StatelessWidget {
           imgH: imgH,
         );
         final alignedText = Align(alignment: boxAlign, child: textChild);
-        final fittedText = isGreetingTextRegion || isNameOrDesignationRegion
+        final shouldScaleDown =
+            (isGreetingTextRegion &&
+                (rawFontSize == null || rawFontSize <= 0)) ||
+            (!isGreetingTextRegion && isNameOrDesignationRegion);
+        final fittedText = shouldScaleDown
             ? FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: boxAlign,
