@@ -261,16 +261,22 @@ class AuthService {
       RegExp(r'/+$'),
       '',
     );
+    final normalizedRegisterMobile = UserProfile.normalizeLocalPhone(cleanUsername);
+    final normalizedRegisterCustom =
+        UserProfile.normalizePhoneFieldsInMap(customDetails);
     final payload = <String, dynamic>{
       'name': cleanName,
-      'mobile': cleanUsername,
+      'mobile': normalizedRegisterMobile.isNotEmpty
+          ? normalizedRegisterMobile
+          : cleanUsername,
       'pin': password,
       if (userCategory != null && userCategory.isNotEmpty)
         'userCategory': userCategory,
       if (userCategories != null && userCategories.isNotEmpty)
         'userCategories': userCategories,
-      if (customDetails != null && customDetails.isNotEmpty)
-        'customDetails': customDetails,
+      if (normalizedRegisterCustom != null &&
+          normalizedRegisterCustom.isNotEmpty)
+        'customDetails': normalizedRegisterCustom,
       if (occupation != null && occupation.isNotEmpty) 'occupation': occupation,
     };
 
@@ -1366,7 +1372,7 @@ class AuthService {
       return null;
     }
 
-    final effectiveMobile = mobileNumber?.trim().isNotEmpty == true
+    final rawMobileInput = mobileNumber?.trim().isNotEmpty == true
         ? mobileNumber!.trim()
         : customValue(const [
                 'mobile',
@@ -1376,6 +1382,13 @@ class AuthService {
                 'phoneNumber',
               ]) ??
               current.effectiveMobile;
+    final effectiveMobile = rawMobileInput != null && rawMobileInput.isNotEmpty
+        ? UserProfile.normalizeLocalPhone(rawMobileInput)
+        : null;
+    final normalizedCleanCustom =
+        UserProfile.normalizePhoneFieldsInMap(cleanCustom);
+    final normalizedRemoteCustom =
+        UserProfile.normalizePhoneFieldsInMap(customDetails);
     final effectiveDesignation = customValue(const [
       'designation',
       'occupation',
@@ -1414,7 +1427,7 @@ class AuthService {
       userCategory: effectiveCategory,
       userCategories: effectiveCategories,
       isProfileComplete: isProfileComplete ?? current.isProfileComplete,
-      customDetails: cleanCustom,
+      customDetails: normalizedCleanCustom,
       frameData: updatedFrameData,
       updatedAt: DateTime.now(),
     );
@@ -1422,11 +1435,14 @@ class AuthService {
     users[entry.key] = updated;
     await _saveAllUsers(users);
 
+    final normalizedRemoteMobile = mobileNumber?.trim().isNotEmpty == true
+        ? UserProfile.normalizeLocalPhone(mobileNumber!.trim())
+        : null;
     final token = (await _sessionService.getAuthToken())?.trim();
     if (token != null && token.isNotEmpty && !token.startsWith('session_')) {
       final remotePayload = <String, dynamic>{
         'name': ?fullName?.trim(),
-        'mobile': ?mobileNumber?.trim(),
+        'mobile': ?normalizedRemoteMobile,
         'village': ?villageCity?.trim(),
         'district': ?state?.trim(),
         'designation': ?effectiveDesignation,
@@ -1434,7 +1450,7 @@ class AuthService {
         'frameData': updatedFrameData,
         'userCategory': ?userCategory,
         'userCategories': ?userCategories,
-        'customDetails': ?customDetails,
+        'customDetails': ?normalizedRemoteCustom,
         'profileImage': ?profilePhotoUrl,
       };
       if (remotePayload.isNotEmpty) {

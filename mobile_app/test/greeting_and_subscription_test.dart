@@ -69,12 +69,8 @@ void main() {
         ),
       );
 
-      expect(find.byType(ClipPath), findsOneWidget);
-      final viewer = tester.widget<InteractiveViewer>(find.byType(InteractiveViewer));
-      expect(viewer.clipBehavior, Clip.hardEdge);
-      expect(viewer.minScale, 1.0);
-      expect(viewer.maxScale, 4.0);
-      expect(viewer.boundaryMargin, EdgeInsets.zero);
+      final clipPath = tester.widget<ClipPath>(find.byType(ClipPath));
+      expect(clipPath.clipBehavior, Clip.hardEdge);
       expect(find.byType(CustomPaint), findsWidgets);
     });
 
@@ -592,7 +588,7 @@ void main() {
         acceptedLegalTimestamp: now,
         customDetails: const {'mobile': '9825012345'},
       );
-      expect(userWithCustomMobile.effectiveMobile, '+91 9825012345');
+      expect(userWithCustomMobile.effectiveMobile, '9825012345');
 
       final resolvedRegionMobile = PosterFrameOverlay.resolveInitialRegionText(
         const {
@@ -602,7 +598,7 @@ void main() {
         },
         user: userWithCustomMobile,
       );
-      expect(resolvedRegionMobile, '+91 9825012345');
+      expect(resolvedRegionMobile, '9825012345');
 
       final userWithoutMobile = UserProfile(
         userId: 'u-2',

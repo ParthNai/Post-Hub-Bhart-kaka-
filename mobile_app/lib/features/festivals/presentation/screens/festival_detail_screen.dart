@@ -395,7 +395,11 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
         RegExp(r'/+$'),
         '',
       );
-      final headers = <String, String>{'Accept': 'application/json'};
+      final headers = <String, String>{
+        'Accept': 'application/json',
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'Pragma': 'no-cache',
+      };
       final token = widget.authTokenProvider != null
           ? await widget.authTokenProvider!()
           : await SessionService().getAuthToken();

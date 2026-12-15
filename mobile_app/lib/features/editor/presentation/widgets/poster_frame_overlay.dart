@@ -256,6 +256,8 @@ class PosterFrames {
       Future<http.Response> sendWithAuth(String? authHeaderValue) {
         final headers = <String, String>{
           'Accept': 'application/json',
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          'Pragma': 'no-cache',
           if (authHeaderValue != null && authHeaderValue.isNotEmpty)
             'Authorization': authHeaderValue,
         };
@@ -364,6 +366,8 @@ class PosterFrames {
       Future<http.Response> sendReq(String? authHeader) {
         final headers = <String, String>{
           'Accept': 'application/json',
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          'Pragma': 'no-cache',
           if (authHeader != null && authHeader.isNotEmpty)
             'Authorization': authHeader,
         };
@@ -1090,17 +1094,25 @@ class PosterFrameOverlay extends StatelessWidget {
 
   String? get _rightPhotoUrl => user?.rightSidePhotoUrl;
 
+  static bool _isValidImageUrl(String? url) {
+    final clean = url?.trim();
+    if (clean == null || clean.isEmpty) return false;
+    final lower = clean.toLowerCase();
+    return lower != 'null' && lower != 'undefined' && lower != 'none';
+  }
+
   Widget _buildResolvedImage(
     String? url, {
     required BoxFit fit,
     required Widget fallback,
     Alignment alignment = Alignment.center,
   }) {
-    if (url == null || url.isEmpty) return fallback;
+    if (!_isValidImageUrl(url)) return fallback;
+    final cleanUrl = url!.trim();
 
-    final resolved = url.startsWith('data:')
-        ? url
-        : AppConfigService.instance.resolveMediaUrl(url);
+    final resolved = cleanUrl.startsWith('data:')
+        ? cleanUrl
+        : AppConfigService.instance.resolveMediaUrl(cleanUrl);
 
     if (resolved.startsWith('http://') || resolved.startsWith('https://')) {
       return Image.network(
@@ -1473,45 +1485,38 @@ class PosterFrameOverlay extends StatelessWidget {
             ),
           ),
 
-          // Panchayat Emblem Icon / Dynamic Admin Logo
-          Padding(
-            padding: EdgeInsets.only(left: 4.0 * _scale),
-            child: Container(
-              width: (frameH * 0.38).clamp(24.0, 36.0),
-              height: (frameH * 0.38).clamp(24.0, 36.0),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: const Color(0xFFF59E0B).withValues(alpha: 0.18),
-                border: Border.all(color: const Color(0xFFF59E0B), width: 1.2),
-              ),
-              child: ClipOval(
-                child: Builder(
-                  builder: (context) {
-                    final config = AppConfigService.instance.config;
-                    final logoUrl = config.logoUrl ?? config.appIconUrl;
-                    if (logoUrl != null && logoUrl.isNotEmpty) {
-                      final fullUrl = logoUrl.startsWith('http')
-                          ? logoUrl
-                          : '${AppConfigService.instance.serverBaseUrl}$logoUrl';
-                      return Image.network(
-                        fullUrl,
-                        fit: BoxFit.contain,
-                        errorBuilder: (context, error, stackTrace) => Icon(
-                          Icons.account_balance_rounded,
-                          color: const Color(0xFFFDE047),
-                          size: (frameH * 0.24).clamp(14.0, 22.0),
-                        ),
-                      );
-                    }
-                    return Icon(
-                      Icons.account_balance_rounded,
-                      color: const Color(0xFFFDE047),
-                      size: (frameH * 0.24).clamp(14.0, 22.0),
-                    );
-                  },
+          // Panchayat Emblem Icon / Dynamic Admin Logo (hidden when missing)
+          Builder(
+            builder: (context) {
+              final config = AppConfigService.instance.config;
+              final logoUrl = config.logoUrl ?? config.appIconUrl;
+              if (!_isValidImageUrl(logoUrl)) return const SizedBox.shrink();
+              final fullUrl = logoUrl!.trim().startsWith('http')
+                  ? logoUrl.trim()
+                  : '${AppConfigService.instance.serverBaseUrl}${logoUrl.trim()}';
+              return Padding(
+                padding: EdgeInsets.only(left: 4.0 * _scale),
+                child: Container(
+                  width: (frameH * 0.38).clamp(24.0, 36.0),
+                  height: (frameH * 0.38).clamp(24.0, 36.0),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: const Color(0xFFF59E0B).withValues(alpha: 0.18),
+                    border: Border.all(
+                      color: const Color(0xFFF59E0B),
+                      width: 1.2,
+                    ),
+                  ),
+                  child: ClipOval(
+                    child: Image.network(
+                      fullUrl,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ],
       ),
@@ -2205,11 +2210,31 @@ class PosterFrameOverlay extends StatelessWidget {
     if (vName == 'mobile' ||
         vName == 'number' ||
         vName == 'phone' ||
+        vName == 'whatsapp' ||
+        vName == 'contact' ||
+        vName.contains('mobile') ||
+        vName.contains('phone') ||
+        vName.contains('whatsapp') ||
+        vName.contains('contact') ||
         rTitle.contains('mobile') ||
-        rTitle.contains('number')) {
+        rTitle.contains('number') ||
+        rTitle.contains('phone') ||
+        rTitle.contains('whatsapp') ||
+        rTitle.contains('contact')) {
+      final specific = effectiveVar.isNotEmpty
+          ? user?.getFrameOrDetailString([
+              effectiveVar,
+              if (rawVar.isNotEmpty) rawVar,
+              if (dataType.isNotEmpty) dataType,
+            ])
+          : null;
+      if (specific != null && specific.trim().isNotEmpty) {
+        final normalized = UserProfile.normalizeLocalPhone(specific);
+        if (normalized.isNotEmpty) return normalized;
+      }
       final resolvedMobile = user?.effectiveMobile ?? '';
       if (resolvedMobile.isNotEmpty) return resolvedMobile;
-      return defaultText;
+      return UserProfile.normalizeLocalPhone(defaultText);
     }
     if (vName == 'village' ||
         vName == 'panchayat' ||
@@ -2313,8 +2338,11 @@ class PosterFrameOverlay extends StatelessWidget {
           vName.contains('photo') ||
           vName.contains('logo') ||
           vName.contains('symbol') ||
+          vName.contains('emblem') ||
           rTitle.contains('photo') ||
           rTitle.contains('logo') ||
+          rTitle.contains('symbol') ||
+          rTitle.contains('emblem') ||
           isGreetingPhotoRegion;
 
       if (isImage) {
@@ -2367,43 +2395,43 @@ class PosterFrameOverlay extends StatelessWidget {
 
         if (vName.contains('logo') ||
             vName.contains('panchayat') ||
-            rTitle.contains('logo')) {
+            vName.contains('emblem') ||
+            rTitle.contains('logo') ||
+            rTitle.contains('emblem')) {
+          final logoUrl =
+              user?.resolveRegionImageUrl(
+                rawVar.isNotEmpty ? rawVar : 'party_logo',
+              ) ??
+              user?.partyLogoUrl ??
+              map['image']?.toString();
+          if (!_isValidImageUrl(logoUrl)) continue;
           imageWidgets.add(
             Positioned(
               left: rx,
               top: ry,
               width: rw,
               height: rh,
-              child: _buildRegionLogo(
-                rw,
-                rh,
-                user?.resolveRegionImageUrl(
-                      rawVar.isNotEmpty ? rawVar : 'party_logo',
-                    ) ??
-                    user?.partyLogoUrl ??
-                    map['image']?.toString(),
-              ),
+              child: _buildRegionLogo(rw, rh, logoUrl),
             ),
           );
         } else if (vName.contains('symbol') ||
             vName.contains('party') ||
             vName.contains('election') ||
             rTitle.contains('symbol')) {
+          final symbolUrl =
+              user?.resolveRegionImageUrl(
+                rawVar.isNotEmpty ? rawVar : 'party_logo',
+              ) ??
+              user?.partyLogoUrl ??
+              map['image']?.toString();
+          if (!_isValidImageUrl(symbolUrl)) continue;
           imageWidgets.add(
             Positioned(
               left: rx,
               top: ry,
               width: rw,
               height: rh,
-              child: _buildRegionPartySymbol(
-                rw,
-                rh,
-                user?.resolveRegionImageUrl(
-                      rawVar.isNotEmpty ? rawVar : 'party_logo',
-                    ) ??
-                    user?.partyLogoUrl ??
-                    map['image']?.toString(),
-              ),
+              child: _buildRegionPartySymbol(rw, rh, symbolUrl),
             ),
           );
         } else if (vName.contains('right') || rTitle.contains('right')) {
@@ -2482,21 +2510,24 @@ class PosterFrameOverlay extends StatelessWidget {
             customTextValues?[effectiveVar] ??
             resolveInitialRegionText(map, user: user);
 
-        Color defaultColor = Colors.white;
-        if (vName == 'designation' ||
-            vName == 'occupation' ||
-            vName == 'post' ||
-            vName == 'role' ||
-            vName == 'taluka' ||
-            vName == 'district' ||
-            vName == 'village' ||
-            vName == 'panchayat' ||
-            rTitle.contains('designation') ||
-            rTitle.contains('post') ||
-            rTitle.contains('taluka') ||
-            rTitle.contains('district') ||
-            rTitle.contains('village') ||
-            rTitle.contains('panchayat')) {
+        Color defaultColor = frameId == '__regions_only__'
+            ? const Color(0xFF111827)
+            : Colors.white;
+        if (frameId != '__regions_only__' &&
+            (vName == 'designation' ||
+                vName == 'occupation' ||
+                vName == 'post' ||
+                vName == 'role' ||
+                vName == 'taluka' ||
+                vName == 'district' ||
+                vName == 'village' ||
+                vName == 'panchayat' ||
+                rTitle.contains('designation') ||
+                rTitle.contains('post') ||
+                rTitle.contains('taluka') ||
+                rTitle.contains('district') ||
+                rTitle.contains('village') ||
+                rTitle.contains('panchayat'))) {
           defaultColor = const Color(0xFFFEF08A);
         }
 
@@ -2509,8 +2540,15 @@ class PosterFrameOverlay extends StatelessWidget {
                 : (rh * 0.55).clamp(8.0, 22.0)) *
             customTextFontScale.clamp(0.6, 1.8);
 
-        final fontWeight = _parseFontWeight(props['fontWeight']);
-        final fontFamily = props['fontFamily']?.toString().trim();
+        final fontWeight = _parseFontWeight(
+          props['fontWeight'],
+          fallback: frameId == '__regions_only__'
+              ? FontWeight.w600
+              : FontWeight.w800,
+        );
+        final fontFamily = _resolveFontFamily(
+          props['fontFamily']?.toString().trim(),
+        );
         final fontStyle =
             props['fontStyle']?.toString().toLowerCase().trim() == 'italic'
             ? FontStyle.italic
@@ -2561,7 +2599,7 @@ class PosterFrameOverlay extends StatelessWidget {
         }
 
         final strokeWidth = (props['strokeWidth'] as num?)?.toDouble() ?? 0.0;
-        final strokeColor = _parseColor(props['strokeColor']) ?? Colors.black;
+        final strokeColor = _parseColor(props['strokeColor']);
 
         final baseStyle = TextStyle(
           color: fontColor,
@@ -2600,7 +2638,7 @@ class PosterFrameOverlay extends StatelessWidget {
           style: baseStyle,
         );
 
-        if (strokeWidth > 0) {
+        if (strokeWidth > 0 && strokeColor != null) {
           final scaledStroke = ((strokeWidth / baseDesignWidth) * w).clamp(
             0.8,
             6.0,
@@ -2895,6 +2933,7 @@ class PosterFrameOverlay extends StatelessWidget {
   }
 
   Widget _buildRegionLogo(double width, double height, String? defaultImage) {
+    if (!_isValidImageUrl(defaultImage)) return const SizedBox.shrink();
     return Container(
       width: width,
       height: height,
@@ -2902,11 +2941,7 @@ class PosterFrameOverlay extends StatelessWidget {
       child: _buildResolvedImage(
         defaultImage,
         fit: BoxFit.contain,
-        fallback: Icon(
-          Icons.account_balance_rounded,
-          color: const Color(0xFFFDE047),
-          size: (width < height ? width : height) * 0.7,
-        ),
+        fallback: const SizedBox.shrink(),
       ),
     );
   }
@@ -2916,6 +2951,7 @@ class PosterFrameOverlay extends StatelessWidget {
     double height,
     String? defaultImage,
   ) {
+    if (!_isValidImageUrl(defaultImage)) return const SizedBox.shrink();
     return Container(
       width: width,
       height: height,
@@ -2923,11 +2959,7 @@ class PosterFrameOverlay extends StatelessWidget {
       child: _buildResolvedImage(
         defaultImage,
         fit: BoxFit.contain,
-        fallback: Icon(
-          Icons.how_to_vote_rounded,
-          color: const Color(0xFFF97316),
-          size: (width < height ? width : height) * 0.7,
-        ),
+        fallback: const SizedBox.shrink(),
       ),
     );
   }
@@ -2949,8 +2981,41 @@ class PosterFrameOverlay extends StatelessWidget {
     );
   }
 
-  static FontWeight _parseFontWeight(dynamic w) {
-    if (w == null) return FontWeight.w800;
+  static String? _resolveFontFamily(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    const mapping = <String, String>{
+      'akhand': 'Akhand',
+      'baloobhai2-regular': 'BalooBhai2-Regular',
+      'baloobhai2': 'BalooBhai2-Regular',
+      'hindvadodara-regular': 'HindVadodara-Regular',
+      'hindvadodara': 'HindVadodara-Regular',
+      'muktavaani-regular': 'MuktaVaani-Regular',
+      'muktavaani': 'MuktaVaani-Regular',
+      'notosansgujarati-regular': 'NotoSansGujarati-Regular',
+      'notosansgujarati': 'NotoSansGujarati-Regular',
+      'notoserifgujarati-regular': 'NotoSerifGujarati-Regular',
+      'notoserifgujarati': 'NotoSerifGujarati-Regular',
+      'rasa-regular': 'Rasa-Regular',
+      'rasa': 'Rasa-Regular',
+      'poppins': 'Poppins',
+      'poppins-regular': 'Poppins',
+      'roboto': 'Roboto',
+      'roboto-regular': 'Roboto',
+      'montserrat': 'Montserrat',
+      'oswald': 'Oswald',
+      'playfair display': 'Playfair Display',
+      'arial': 'Arial',
+    };
+    return mapping[trimmed.toLowerCase()] ?? trimmed;
+  }
+
+  static FontWeight _parseFontWeight(
+    dynamic w, {
+    FontWeight fallback = FontWeight.w800,
+  }) {
+    if (w == null) return fallback;
     if (w is num) {
       final idx = ((w.toInt() ~/ 100) - 1).clamp(0, 8);
       return FontWeight.values[idx];
