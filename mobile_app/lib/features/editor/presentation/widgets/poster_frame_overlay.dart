@@ -2837,14 +2837,16 @@ class PosterFrameOverlay extends StatelessWidget {
       );
     } else {
       final resolvedUrl = imageUrl ?? _effectivePhotoUrl;
-      imageContent = SizedBox(
-        width: width,
-        height: height,
-        child: _wrapMirrorTransform(
-          _buildResolvedImage(
-            resolvedUrl,
-            fit: fit,
-            fallback: _fallbackAvatar(),
+      imageContent = _wrapFreeTransform(
+        SizedBox(
+          width: width,
+          height: height,
+          child: _wrapMirrorTransform(
+            _buildResolvedImage(
+              resolvedUrl,
+              fit: fit,
+              fallback: _fallbackAvatar(),
+            ),
           ),
         ),
       );
@@ -2852,14 +2854,19 @@ class PosterFrameOverlay extends StatelessWidget {
 
     final clippedContent = (polygonPoints != null && polygonPoints.length >= 3)
         ? ClipPath(
+            clipBehavior: Clip.hardEdge,
             clipper: _PolygonPercentClipper(polygonPoints),
             child: imageContent,
           )
         : shape == 'circle'
-        ? ClipOval(child: imageContent)
+        ? ClipOval(clipBehavior: Clip.hardEdge, child: imageContent)
         : shape == 'square'
-        ? ClipRect(child: imageContent)
-        : ClipRRect(borderRadius: radius, child: imageContent);
+        ? ClipRect(clipBehavior: Clip.hardEdge, child: imageContent)
+        : ClipRRect(
+            clipBehavior: Clip.hardEdge,
+            borderRadius: radius,
+            child: imageContent,
+          );
 
     final borderedContent =
         (borderWidth > 0 &&
@@ -2884,10 +2891,7 @@ class PosterFrameOverlay extends StatelessWidget {
       height: height,
       child: borderedContent,
     );
-    if (isRecipientPhotoSlot) {
-      return _wrapPhotoGesture(sized, width, height);
-    }
-    return _wrapPhotoGesture(_wrapFreeTransform(sized), width, height);
+    return _wrapPhotoGesture(sized, width, height);
   }
 
   Widget _buildRegionLogo(double width, double height, String? defaultImage) {
@@ -3049,20 +3053,23 @@ class PosterFrameOverlay extends StatelessWidget {
         shape: BoxShape.circle,
       ),
       child: ClipOval(
-        child: SizedBox(
-          width: size,
-          height: size,
-          child: _wrapMirrorTransform(
-            _buildResolvedImage(
-              resolvedUrl,
-              fit: BoxFit.cover,
-              fallback: _fallbackAvatar(),
+        clipBehavior: Clip.hardEdge,
+        child: _wrapFreeTransform(
+          SizedBox(
+            width: size,
+            height: size,
+            child: _wrapMirrorTransform(
+              _buildResolvedImage(
+                resolvedUrl,
+                fit: BoxFit.cover,
+                fallback: _fallbackAvatar(),
+              ),
             ),
           ),
         ),
       ),
     );
-    return _wrapPhotoGesture(_wrapFreeTransform(clipped), size, size);
+    return _wrapPhotoGesture(clipped, size, size);
   }
 
   Widget _fallbackAvatar() {
@@ -3195,6 +3202,17 @@ class _PosterPhotoGestureSurfaceState
                 instance.onStart = _onScaleStart;
                 instance.onUpdate = _onScaleUpdate;
                 instance.onEnd = _onScaleEnd;
+              },
+            ),
+        DoubleTapGestureRecognizer:
+            GestureRecognizerFactoryWithHandlers<DoubleTapGestureRecognizer>(
+              DoubleTapGestureRecognizer.new,
+              (DoubleTapGestureRecognizer instance) {
+                instance.onDoubleTap = () {
+                  const reset = PosterPhotoTransform();
+                  widget.onChanged(reset);
+                  widget.onChangeEnd?.call(reset);
+                };
               },
             ),
       },
