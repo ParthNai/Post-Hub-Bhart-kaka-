@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
 import 'package:panchayat_post/core/services/session_service.dart';
 import 'package:panchayat_post/core/widgets/panchayat_bottom_nav.dart';
+import 'package:panchayat_post/features/auth/data/auth_service.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_profile.dart';
 import 'package:panchayat_post/features/editor/presentation/widgets/poster_frame_overlay.dart';
 import 'package:panchayat_post/features/festivals/data/services/festival_service.dart';
@@ -831,6 +832,139 @@ void main() {
         sorted.map((f) => f.id).toList(),
         ['f_today', 'f_tom', 'f_4d', 'f_jan', 'f_past', 'f_nodate'],
       );
+    });
+  });
+
+  group('Greeting region admin properties styling', () {
+    testWidgets('applies Akhand font, #051f57 color, fontSize 51, weight 700, and stroke', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 600,
+              height: 800,
+              child: PosterFrameOverlay(
+                frameId: '__regions_only__',
+                w: 600,
+                h: 800,
+                regionBaseWidth: 600,
+                regionBaseHeight: 800,
+                overrideRegions: [
+                  {
+                    'id': 'r_bday',
+                    'type': 'text',
+                    'variableName': 'userName',
+                    'x': 10,
+                    'y': 70,
+                    'width': 80,
+                    'height': 15,
+                    'defaultText': 'Happy Birthday',
+                    'properties': {
+                      'fontColor': '#051f57',
+                      'fontSize': 51,
+                      'fontWeight': 700,
+                      'fontFamily': 'Akhand',
+                      'textAlign': 'center',
+                      'letterSpacing': 1.5,
+                      'strokeColor': '#ffffff',
+                      'strokeWidth': 2,
+                      'textShadow': true,
+                    },
+                  },
+                ],
+                customTextValues: {'userName': 'Happy Birthday'},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final textFinder = find.text('Happy Birthday');
+      expect(textFinder, findsNWidgets(2));
+      final fillWidget = tester.widget<Text>(textFinder.last);
+      expect(fillWidget.textAlign, TextAlign.center);
+      expect(fillWidget.style?.color, const Color(0xFF051F57));
+      expect(fillWidget.style?.fontFamily, 'Akhand');
+      expect(fillWidget.style?.fontSize, closeTo(51.0, 0.01));
+      expect(fillWidget.style?.fontWeight, FontWeight.w700);
+      expect(fillWidget.style?.letterSpacing, 1.5);
+      expect(fillWidget.style?.shadows, isNotEmpty);
+
+      final strokeWidget = tester.widget<Text>(textFinder.first);
+      expect(strokeWidget.style?.foreground?.style, PaintingStyle.stroke);
+      expect(strokeWidget.style?.foreground?.color, const Color(0xFFFFFFFF));
+    });
+  });
+
+  group('Account switching personal frames isolation', () {
+    test('clears previous user 3 personal frames on logout and when next user has 0', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final authService = AuthService(preferences: prefs);
+      final now = DateTime.now();
+
+      final userWithFrames = UserProfile(
+        userId: 'user_a',
+        fullName: 'User A',
+        username: 'user_a',
+        passwordHash: '',
+        createdAt: now,
+        acceptedLegalTimestamp: now,
+        personalFrames: const [
+          {
+            'id': 'pf1',
+            'path': 'https://example.com/pf1.png',
+            'frameName': 'PF 1',
+            'isPersonalFrame': true,
+          },
+          {
+            'id': 'pf2',
+            'path': 'https://example.com/pf2.png',
+            'frameName': 'PF 2',
+            'isPersonalFrame': true,
+          },
+          {
+            'id': 'pf3',
+            'path': 'https://example.com/pf3.png',
+            'frameName': 'PF 3',
+            'isPersonalFrame': true,
+          },
+        ],
+      );
+
+      PosterFrames.loadPersonalFramesFromUser(userWithFrames);
+      expect(
+        PosterFrames.list.where((f) => f.isPersonalFrame).length,
+        3,
+      );
+
+      await authService.logout();
+      expect(
+        PosterFrames.list.where((f) => f.isPersonalFrame).length,
+        0,
+      );
+
+      final userWithoutFrames = UserProfile(
+        userId: 'user_b',
+        fullName: 'User B',
+        username: 'user_b',
+        passwordHash: '',
+        createdAt: now,
+        acceptedLegalTimestamp: now,
+        personalFrames: const [],
+      );
+
+      PosterFrames.loadPersonalFramesFromUser(userWithoutFrames);
+      expect(
+        PosterFrames.list.where((f) => f.isPersonalFrame).length,
+        0,
+      );
+
+      // Also verify replacePersonalFrames clears stale frames even if not logged out first.
+      PosterFrames.loadPersonalFramesFromUser(userWithFrames);
+      expect(PosterFrames.list.where((f) => f.isPersonalFrame).length, 3);
+      PosterFrames.replacePersonalFrames(const []);
+      expect(PosterFrames.list.where((f) => f.isPersonalFrame).length, 0);
     });
   });
 }

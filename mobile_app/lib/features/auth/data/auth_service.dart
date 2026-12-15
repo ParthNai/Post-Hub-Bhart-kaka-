@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:http/http.dart' as http;
 import 'package:panchayat_post/core/services/app_config_service.dart';
 import 'package:panchayat_post/core/services/firebase_notification_service.dart';
@@ -10,6 +11,7 @@ import 'package:panchayat_post/core/services/session_service.dart';
 import 'package:panchayat_post/features/auth/domain/models/recovery_request.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_form_schema.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_profile.dart';
+import 'package:panchayat_post/features/editor/presentation/widgets/poster_frame_overlay.dart';
 import 'package:panchayat_post/features/subscription/data/subscription_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -432,6 +434,8 @@ class AuthService {
     required String password,
     bool rememberMe = true,
   }) async {
+    PosterFrames.clearPersonalFrames();
+    SubscriptionService.instance.clear();
     final cleanUsername = username.trim();
     final activeBase = AppConfigService.instance.serverBaseUrl.replaceAll(
       RegExp(r'/+$'),
@@ -558,6 +562,7 @@ class AuthService {
             final users = await _getAllUsers();
             users[cleanUsername.toLowerCase()] = profile;
             await _saveAllUsers(users);
+            PosterFrames.loadPersonalFramesFromUser(profile);
 
             // Lock in working server base URL and sync FCM token for party notifications
             await AppConfigService.instance.setServerBaseUrl(base);
@@ -576,6 +581,8 @@ class AuthService {
               });
             }
             unawaited(SubscriptionService.instance.fetchLimits());
+            unawaited(_refreshUserFromDetails(userId));
+            unawaited(PosterFrames.fetchImageEditorFrames());
             if (token != null) {
               unawaited(
                 FirebaseNotificationService.instance.syncDeviceTokenWithBackend(
@@ -1569,12 +1576,20 @@ class AuthService {
   }
 
   /// Logs out the current user, disassociating this device's FCM token from
-  /// the previous account before clearing local session state.
+  /// the previous account and clearing all user/frame/session caches.
   Future<void> logout() async {
     final token = await _sessionService.getAuthToken();
     await FirebaseNotificationService.instance.unregisterDeviceToken(
       authToken: token,
     );
+    PosterFrames.clearPersonalFrames();
+    SubscriptionService.instance.clear();
+    try {
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    } catch (_) {}
+    final prefs = await _getPrefs();
+    await prefs.remove(_usersKey);
     await _sessionService.clearSession();
   }
 

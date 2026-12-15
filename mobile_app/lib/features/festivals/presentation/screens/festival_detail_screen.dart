@@ -471,19 +471,15 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
               id: imgId.isNotEmpty ? '${prefix}_$imgId' : '${prefix}_full_$i',
               title: _currentFestival.name,
               imageAsset: resolvedUrl,
-              regions: map['regions'] is List
-                  ? List<dynamic>.from(map['regions'] as List)
+              regions: _decodeDynamicRegionList(map['regions']).isNotEmpty
+                  ? _decodeDynamicRegionList(map['regions'])
                   : null,
-              photoRegion: map['photoRegion'] is Map
-                  ? Map<String, dynamic>.from(map['photoRegion'] as Map)
-                  : null,
+              photoRegion: _decodeDynamicRegionMap(map['photoRegion']),
               greetingId: greetingId.isNotEmpty ? greetingId : null,
               imageId: imgId.isNotEmpty ? imgId : null,
               recommendedFrameId: map['recommendedFrameId']?.toString(),
-              imageWidth: (map['imageWidth'] as num?)?.toDouble() ??
-                  (map['width'] as num?)?.toDouble(),
-              imageHeight: (map['imageHeight'] as num?)?.toDouble() ??
-                  (map['height'] as num?)?.toDouble(),
+              imageWidth: _readImageDimension(map, 'imageWidth', 'width'),
+              imageHeight: _readImageDimension(map, 'imageHeight', 'height'),
               isEditable: true,
             ),
           );
@@ -784,7 +780,6 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
       }
     }
 
-    collectFromRegionsList(template?.regions);
     if (details != null) {
       collectFromRegionsList(details['regions']);
       for (final nestedKey in const ['template', 'greeting', 'image', 'data']) {
@@ -794,6 +789,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
         }
       }
     }
+    collectFromRegionsList(template?.regions);
 
     final rawPhotos = <dynamic>[
       template?.photoRegion,
@@ -871,8 +867,16 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
         _currentFestival.id.startsWith('greeting_') ||
         greetingId != null;
     final existing = _cachedGreetingTemplateDetails(template);
+    final templateHasStyledRegions =
+        (template.regions?.isNotEmpty == true) &&
+        template.regions!.every(
+          (r) =>
+              r is! Map ||
+              _isGreetingPhotoRegion(Map<String, dynamic>.from(r)) ||
+              (r['properties'] is Map && (r['properties'] as Map).isNotEmpty),
+        );
     final templateHasRegions =
-        (template.regions?.isNotEmpty == true) || template.photoRegion != null;
+        templateHasStyledRegions || template.photoRegion != null;
     if (!templateHasRegions && !_hasAnyTemplateRegionData(existing)) {
       Future<void> cacheDetails(Future<Map<String, dynamic>?> request) async {
         final details = await request;

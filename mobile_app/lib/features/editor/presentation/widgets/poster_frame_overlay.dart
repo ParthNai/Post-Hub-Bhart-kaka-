@@ -208,10 +208,26 @@ class PosterFrames {
     return parsed;
   }
 
-  /// Registers any personal frames stored on the signed-in [UserProfile].
+  /// Removes all user-scoped personal frames from [PosterFrames.list].
+  static void clearPersonalFrames() {
+    list.removeWhere((f) => f.isPersonalFrame);
+  }
+
+  /// Replaces all personal frames in [PosterFrames.list] with [rawFrames].
+  /// Passing an empty iterable clears any previous user's personal frames.
+  static List<PosterFrameDef> replacePersonalFrames(
+    Iterable<dynamic> rawFrames,
+  ) {
+    clearPersonalFrames();
+    final items = rawFrames.toList(growable: false);
+    if (items.isEmpty) return const [];
+    return mergeRemoteFrames(items, forcePersonal: true);
+  }
+
+  /// Registers any personal frames stored on the signed-in [UserProfile],
+  /// replacing any previous user's personal frames (even when empty).
   static void loadPersonalFramesFromUser(UserProfile? user) {
-    if (user == null || user.personalFrames.isEmpty) return;
-    mergeRemoteFrames(user.personalFrames, forcePersonal: true);
+    replacePersonalFrames(user?.personalFrames ?? const []);
   }
 
   /// Loads personal + global frames from `GET /api/imageeditor`.
@@ -277,9 +293,7 @@ class PosterFrames {
           final data = Map<String, dynamic>.from(decoded['data'] as Map);
           final personal = data['personalFrames'] as List<dynamic>? ?? const [];
           final allFrames = data['frames'] as List<dynamic>? ?? const [];
-          if (personal.isNotEmpty) {
-            mergeRemoteFrames(personal, forcePersonal: true);
-          }
+          replacePersonalFrames(personal);
           if (allFrames.isNotEmpty) {
             mergeRemoteFrames(allFrames);
           }
@@ -2288,7 +2302,7 @@ class PosterFrameOverlay extends StatelessWidget {
     final imgH = baseHeight;
 
     double parseVal(dynamic v, double total, double baseSize) {
-      final n = (v as num?)?.toDouble() ?? 0.0;
+      final n = _parseDouble(v) ?? 0.0;
       if (baseSize > 100 && n > 100) {
         return (n / baseSize) * total;
       }
@@ -2328,8 +2342,9 @@ class PosterFrameOverlay extends StatelessWidget {
 
       if (rw <= 0 || rh <= 0) continue;
 
-      final props = map['properties'] is Map
-          ? Map<String, dynamic>.from(map['properties'] as Map)
+      final rawProps = PosterFrames._decodeMaybeJson(map['properties']);
+      final props = rawProps is Map
+          ? Map<String, dynamic>.from(rawProps)
           : const <String, dynamic>{};
 
       final isImage =
@@ -2531,29 +2546,39 @@ class PosterFrameOverlay extends StatelessWidget {
           defaultColor = const Color(0xFFFEF08A);
         }
 
-        final fontColor = _parseColor(props['fontColor']) ?? defaultColor;
-        final rawFontSize = (props['fontSize'] as num?)?.toDouble();
+        final fontColor =
+            _parseColor(
+              props['fontColor'] ?? map['fontColor'] ?? props['color'],
+            ) ??
+            defaultColor;
+        final rawFontSize = _parseDouble(props['fontSize'] ?? map['fontSize']);
         final baseDesignWidth = imgW > 100 ? imgW : 600.0;
         final fontSize =
             (rawFontSize != null && rawFontSize > 0
-                ? ((rawFontSize / baseDesignWidth) * w).clamp(7.0, 48.0)
+                ? ((rawFontSize / baseDesignWidth) * w).clamp(7.0, 140.0)
                 : (rh * 0.55).clamp(8.0, 22.0)) *
             customTextFontScale.clamp(0.6, 1.8);
 
         final fontWeight = _parseFontWeight(
-          props['fontWeight'],
+          props['fontWeight'] ?? map['fontWeight'],
           fallback: frameId == '__regions_only__'
               ? FontWeight.w600
               : FontWeight.w800,
         );
         final fontFamily = _resolveFontFamily(
-          props['fontFamily']?.toString().trim(),
+          (props['fontFamily'] ?? map['fontFamily'])?.toString().trim(),
         );
         final fontStyle =
-            props['fontStyle']?.toString().toLowerCase().trim() == 'italic'
+            (props['fontStyle'] ?? map['fontStyle'])
+                    ?.toString()
+                    .toLowerCase()
+                    .trim() ==
+                'italic'
             ? FontStyle.italic
             : FontStyle.normal;
-        final letterSpacing = (props['letterSpacing'] as num?)?.toDouble();
+        final letterSpacing = _parseDouble(
+          props['letterSpacing'] ?? map['letterSpacing'],
+        );
 
         final rawAlign =
             props['textAlign']?.toString().toLowerCase().trim() ?? 'left';
@@ -2598,8 +2623,11 @@ class PosterFrameOverlay extends StatelessWidget {
           ];
         }
 
-        final strokeWidth = (props['strokeWidth'] as num?)?.toDouble() ?? 0.0;
-        final strokeColor = _parseColor(props['strokeColor']);
+        final strokeWidth =
+            _parseDouble(props['strokeWidth'] ?? map['strokeWidth']) ?? 0.0;
+        final strokeColor = _parseColor(
+          props['strokeColor'] ?? map['strokeColor'],
+        );
 
         final baseStyle = TextStyle(
           color: fontColor,
@@ -2979,6 +3007,13 @@ class PosterFrameOverlay extends StatelessWidget {
         fallback: const SizedBox.shrink(),
       ),
     );
+  }
+
+  static double? _parseDouble(dynamic v) {
+    if (v == null) return null;
+    if (v is num) return v.isFinite ? v.toDouble() : null;
+    final parsed = double.tryParse(v.toString().trim());
+    return (parsed != null && parsed.isFinite) ? parsed : null;
   }
 
   static String? _resolveFontFamily(String? raw) {
