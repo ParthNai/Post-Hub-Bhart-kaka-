@@ -1,8 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:panchayat_post/core/services/app_config_service.dart';
 import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_profile.dart';
 import 'package:panchayat_post/features/editor/data/services/my_designs_archive_service.dart';
@@ -10,6 +13,7 @@ import 'package:panchayat_post/features/editor/data/services/poster_export_servi
 import 'package:panchayat_post/features/editor/presentation/widgets/poster_frame_overlay.dart';
 import 'package:panchayat_post/features/subscription/data/subscription_service.dart';
 import 'package:panchayat_post/features/subscription/presentation/widgets/subscription_badges.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
 
 /// Full-page editor for non-editable Festival Video posts (`mediaType == 'video'`).
@@ -119,13 +123,45 @@ class _FestivalVideoEditorScreenState extends State<FestivalVideoEditorScreen> {
 
   Future<void> _initVideo() async {
     try {
-      final uri = Uri.tryParse(widget.videoUrl.trim());
-      if (uri == null || widget.videoUrl.trim().isEmpty) {
+      final rawUrl = widget.videoUrl.trim();
+      final resolvedUrl = rawUrl.startsWith('http://') || rawUrl.startsWith('https://')
+          ? rawUrl
+          : AppConfigService.instance.resolveMediaUrl(rawUrl);
+      final encoded = Uri.encodeFull(resolvedUrl);
+      final uri = Uri.tryParse(encoded);
+      if (uri == null || resolvedUrl.isEmpty) {
         throw StateError('Invalid video URL');
       }
-      final ctrl = VideoPlayerController.networkUrl(uri);
+
+      VideoPlayerController ctrl = VideoPlayerController.networkUrl(uri);
+      try {
+        await ctrl.initialize();
+      } catch (networkErr) {
+        await ctrl.dispose();
+        if (kIsWeb) rethrow;
+
+        // Fallback: download to temp file and play locally when ExoPlayer
+        // streaming fails (e.g., HTTP redirects, range issues, or encoding).
+        final resp = await http.get(uri).timeout(const Duration(seconds: 30));
+        if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) {
+          throw StateError(
+            'HTTP ${resp.statusCode} downloading video ($networkErr)',
+          );
+        }
+        final tempDir = await getTemporaryDirectory();
+        final file = File(
+          '${tempDir.path}/preview_vid_${resolvedUrl.hashCode.abs()}.mp4',
+        );
+        await file.writeAsBytes(resp.bodyBytes, flush: true);
+        ctrl = VideoPlayerController.file(file);
+        await ctrl.initialize();
+      }
+
+      if (!mounted) {
+        await ctrl.dispose();
+        return;
+      }
       _controller = ctrl;
-      await ctrl.initialize();
       await ctrl.setLooping(true);
       await ctrl.play();
       if (mounted) {
