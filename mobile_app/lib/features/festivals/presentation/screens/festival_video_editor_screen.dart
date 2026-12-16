@@ -143,9 +143,13 @@ class _FestivalVideoEditorScreenState extends State<FestivalVideoEditorScreen> {
         // Fallback: download to temp file and play locally when ExoPlayer
         // streaming fails (e.g., HTTP redirects, range issues, or encoding).
         final resp = await http.get(uri).timeout(const Duration(seconds: 30));
-        if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) {
+        final contentType =
+            (resp.headers['content-type'] ?? '').toLowerCase();
+        if (resp.statusCode != 200 ||
+            resp.bodyBytes.isEmpty ||
+            contentType.contains('text/html')) {
           throw StateError(
-            'HTTP ${resp.statusCode} downloading video ($networkErr)',
+            'HTTP ${resp.statusCode} (${contentType.isEmpty ? 'unknown' : contentType}) for $resolvedUrl ($networkErr)',
           );
         }
         final tempDir = await getTemporaryDirectory();

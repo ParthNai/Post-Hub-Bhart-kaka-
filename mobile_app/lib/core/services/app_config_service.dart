@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../models/app_remote_config.dart';
 
 /// Singleton service that manages fetching, caching, and live updates
@@ -28,8 +30,10 @@ class AppConfigService {
   String? _cachedServerUrl;
   bool _isInitialized = false;
   bool _isLoading = false;
+  Future<bool>? _refreshInProgress;
   DateTime? _lastSyncedAt;
   String? _syncError;
+  final Map<String, _AdminListCacheEntry> _adminListCache = {};
 
   bool get isLoading => _isLoading;
   DateTime? get lastSyncedAt => _lastSyncedAt;
@@ -85,7 +89,8 @@ class AppConfigService {
       // Restore custom server URL if previously set (ignore stale local dev URLs)
       final savedUrl = prefs.getString(_customServerUrlKey);
       if (savedUrl != null && savedUrl.isNotEmpty) {
-        final isStaleLocal = savedUrl.contains('127.0.0.1') ||
+        final isStaleLocal =
+            savedUrl.contains('127.0.0.1') ||
             savedUrl.contains('localhost') ||
             savedUrl.contains('10.0.2.2') ||
             savedUrl.contains('192.168.');
@@ -102,7 +107,9 @@ class AppConfigService {
         try {
           final decoded = jsonDecode(cachedJsonStr) as Map<String, dynamic>;
           configNotifier.value = AppRemoteConfig.fromJson(decoded);
-          debugPrint('[AppConfigService] Restored cached config from ${configNotifier.value.publishedAt}');
+          debugPrint(
+            '[AppConfigService] Restored cached config from ${configNotifier.value.publishedAt}',
+          );
         } catch (e) {
           debugPrint('[AppConfigService] Error reading cached config: $e');
         }
@@ -117,13 +124,34 @@ class AppConfigService {
 
   /// Fetches published configuration from the Admin Panel (/api/app/config).
   /// Updates local cache and notifies all listening UI widgets.
-  Future<bool> refreshConfig() async {
-    if (_isLoading) return false;
+  Future<bool> refreshConfig() {
+    final inProgress = _refreshInProgress;
+    if (inProgress != null) return inProgress;
+    final future = _performConfigRefresh();
+    _refreshInProgress = future;
+    return future.whenComplete(() {
+      if (identical(_refreshInProgress, future)) {
+        _refreshInProgress = null;
+      }
+    });
+  }
+
+  Future<bool> waitForInitialConfigSync() {
+    final inProgress = _refreshInProgress;
+    if (inProgress != null) return inProgress;
+    if (_lastSyncedAt != null) return Future<bool>.value(true);
+    if (_isInitialized) return Future<bool>.value(false);
+    return refreshConfig();
+  }
+
+  Future<bool> _performConfigRefresh() async {
     _isLoading = true;
     _syncError = null;
 
     final targetUrl = '$serverBaseUrl$configEndpoint';
-    debugPrint('[AppConfigService] Fetching remote screen config from: $targetUrl');
+    debugPrint(
+      '[AppConfigService] Fetching remote screen config from: $targetUrl',
+    );
 
     try {
       final response = await http
@@ -150,21 +178,100 @@ class AppConfigService {
           await prefs.setString(_cacheKey, response.body);
         } catch (_) {}
 
-        debugPrint('[AppConfigService] Successfully synced ${newConfig.screens.length} screens from admin panel!');
+        debugPrint(
+          '[AppConfigService] Successfully synced ${newConfig.screens.length} screens from admin panel!',
+        );
         _isLoading = false;
         return true;
       } else {
         _syncError = 'Server returned status ${response.statusCode}';
-        debugPrint('[AppConfigService] Server returned error status: ${response.statusCode}');
+        debugPrint(
+          '[AppConfigService] Server returned error status: ${response.statusCode}',
+        );
       }
     } catch (e) {
       _syncError = e.toString();
-      debugPrint('[AppConfigService] Network fetch skipped/failed (will use cached/defaults): $e');
+      debugPrint(
+        '[AppConfigService] Network fetch skipped/failed (will use cached/defaults): $e',
+      );
     } finally {
       _isLoading = false;
     }
 
     return false;
+  }
+
+  /// Fetches support settings from `GET /api/app/support` and updates [configNotifier].
+  Future<void> fetchSupportSettings() async {
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$serverBaseUrl/api/app/support'),
+            headers: const {
+              'Accept': 'application/json',
+              'Cache-Control': 'no-cache',
+            },
+          )
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final raw = jsonDecode(res.body);
+        if (raw is Map<String, dynamic>) {
+          final data = raw['data'] is Map<String, dynamic>
+              ? raw['data'] as Map<String, dynamic>
+              : raw;
+          final supportObj = data['support'] is Map<String, dynamic>
+              ? data['support'] as Map<String, dynamic>
+              : data;
+          final current = configNotifier.value;
+          final mergedJson = current.toJson()..['support'] = supportObj;
+          final parsed = AppRemoteConfig.fromJson(mergedJson);
+          configNotifier.value = AppRemoteConfig(
+            platform: current.platform,
+            schemaVersion: current.schemaVersion,
+            publishedAt: current.publishedAt,
+            appIconUrl: current.appIconUrl,
+            logoUrl: current.logoUrl,
+            preloaderEnabled: current.preloaderEnabled,
+            preloaderPrimaryColor: current.preloaderPrimaryColor,
+            preloaderSecondaryColor: current.preloaderSecondaryColor,
+            preloaderDurationMs: current.preloaderDurationMs,
+            preloaderMediaType: current.preloaderMediaType,
+            preloaderVideoUrl: current.preloaderVideoUrl,
+            preloaderTagline: current.preloaderTagline,
+            preloaderBgGradient: current.preloaderBgGradient,
+            preloaderDurationSeconds: current.preloaderDurationSeconds,
+            preloaderSkipButtonEnabled: current.preloaderSkipButtonEnabled,
+            preloaderShowVersion: current.preloaderShowVersion,
+            preloaderVideoFit: current.preloaderVideoFit,
+            preloaderVideoMuted: current.preloaderVideoMuted,
+            preloaderVideoLoop: current.preloaderVideoLoop,
+            themeMode: current.themeMode,
+            primaryAccentColor: current.primaryAccentColor,
+            backgroundColor: current.backgroundColor,
+            cardRadius: current.cardRadius,
+            headerStyle: current.headerStyle,
+            isHeroVisible: current.isHeroVisible,
+            heroImageUrl: current.heroImageUrl,
+            heroImageUrls: current.heroImageUrls,
+            heroSlideIntervalSeconds: current.heroSlideIntervalSeconds,
+            heroBadge: current.heroBadge,
+            heroHeadline: current.heroHeadline,
+            heroSubtitle: current.heroSubtitle,
+            screens: current.screens,
+            templates: current.templates,
+            adminWhatsappNumber: parsed.adminWhatsappNumber,
+            whatsappDigits: parsed.whatsappDigits,
+            whatsappUrl: parsed.whatsappUrl,
+            supportShowInHelpPage: parsed.supportShowInHelpPage,
+            supportDefaultMessage: parsed.supportDefaultMessage,
+            supportEmail: parsed.supportEmail,
+            frameStore: current.frameStore,
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('[AppConfigService] fetchSupportSettings error: $e');
+    }
   }
 
   /// Helper to get a screen config directly
@@ -179,13 +286,71 @@ class AppConfigService {
     if (path == null) return '';
     final trimmed = path.trim();
     if (trimmed.isEmpty) return '';
+    final lower = trimmed.toLowerCase();
+    // Strip leaked server filesystem prefixes such as
+    // `/root/panchayat-admin/panchayatpostbackend/uploaded/...`
+    if (!trimmed.startsWith('http://') &&
+        !trimmed.startsWith('https://') &&
+        !trimmed.startsWith('data:') &&
+        !trimmed.startsWith('assets/')) {
+      final uploadedMatch = RegExp(
+        r'(?:^|[\\/])(uploaded[\\/].+)$',
+        caseSensitive: false,
+      ).firstMatch(trimmed);
+      if (uploadedMatch != null) {
+        final rel = uploadedMatch.group(1)!.replaceAll('\\', '/');
+        final base = (baseUrlOverride ?? serverBaseUrl).replaceAll(
+          RegExp(r'/+$'),
+          '',
+        );
+        return '$base/$rel';
+      }
+    }
+    if (lower.startsWith('file://') ||
+        lower.startsWith('content://') ||
+        lower.startsWith('/data/') ||
+        lower.startsWith('/storage/') ||
+        RegExp(r'^[a-z]:[\\/]', caseSensitive: false).hasMatch(trimmed)) {
+      return trimmed;
+    }
     if (trimmed.startsWith('http://') ||
         trimmed.startsWith('https://') ||
         trimmed.startsWith('data:') ||
         trimmed.startsWith('assets/')) {
+      final mediaUri = Uri.tryParse(trimmed);
+      if (mediaUri != null &&
+          (mediaUri.scheme == 'http' || mediaUri.scheme == 'https')) {
+        final mediaHost = mediaUri.host.toLowerCase();
+        final isLoopback =
+            mediaHost == 'localhost' ||
+            mediaHost == '127.0.0.1' ||
+            mediaHost == '::1' ||
+            mediaHost == '10.0.2.2';
+        final configuredBase = Uri.tryParse(
+          (baseUrlOverride ?? serverBaseUrl).replaceAll(RegExp(r'/+$'), ''),
+        );
+        if (isLoopback &&
+            configuredBase != null &&
+            configuredBase.host.isNotEmpty &&
+            configuredBase.host.toLowerCase() != 'localhost' &&
+            configuredBase.host != '127.0.0.1' &&
+            configuredBase.host != '::1' &&
+            configuredBase.host != '10.0.2.2') {
+          return configuredBase
+              .replace(
+                path: mediaUri.path,
+                query: mediaUri.hasQuery ? mediaUri.query : null,
+                fragment: mediaUri.hasFragment ? mediaUri.fragment : null,
+              )
+              .toString();
+        }
+      }
       return trimmed;
     }
-    final base = (baseUrlOverride ?? serverBaseUrl).replaceAll(RegExp(r'/+$'), '');
+    final base = (baseUrlOverride ?? serverBaseUrl).replaceAll(
+      RegExp(r'/+$'),
+      '',
+    );
     final cleanPath = trimmed.startsWith('/') ? trimmed : '/$trimmed';
     return '$base$cleanPath';
   }
@@ -198,10 +363,22 @@ class AppConfigService {
     return bases.toList();
   }
 
-  /// Fetches live festivals uploaded in the Admin Panel (/adminapi/festivals).
-  Future<List<Map<String, dynamic>>> fetchAdminFestivals() async {
+  Future<List<Map<String, dynamic>>> _fetchAdminList(
+    String cacheKey,
+    List<String> endpoints,
+  ) async {
+    final key = '${serverBaseUrl}_$cacheKey';
+    final cached = _adminListCache[key];
+    if (cached != null &&
+        DateTime.now().difference(cached.cachedAt) <
+            const Duration(seconds: 30)) {
+      return cached.items
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+    }
+
     for (final base in _adminApiBases) {
-      for (final endpoint in ['/adminapi/festivals', '/adminapi/festival']) {
+      for (final endpoint in endpoints) {
         try {
           final response = await http
               .get(
@@ -215,76 +392,54 @@ class AppConfigService {
             final list = decoded is Map<String, dynamic>
                 ? (decoded['data'] as List<dynamic>? ?? const [])
                 : (decoded is List<dynamic> ? decoded : const []);
-            return list.whereType<Map<String, dynamic>>().map((item) {
+            final items = list.whereType<Map>().map((item) {
               return {
-                ...item,
+                ...Map<String, dynamic>.from(item),
                 '_resolvedBase': base,
               };
             }).toList();
+            _adminListCache[key] = _AdminListCacheEntry(
+              cachedAt: DateTime.now(),
+              items: items,
+            );
+            return items
+                .map((item) => Map<String, dynamic>.from(item))
+                .toList();
           }
         } catch (_) {}
       }
     }
     return const [];
+  }
+
+  /// Fetches live festivals uploaded in the Admin Panel (/adminapi/festivals).
+  Future<List<Map<String, dynamic>>> fetchAdminFestivals() async {
+    return _fetchAdminList('festivals', const [
+      '/adminapi/festivals',
+      '/adminapi/festival',
+    ]);
   }
 
   /// Fetches live sliders / hero banners uploaded in the Admin Panel (/adminapi/sliders).
   Future<List<Map<String, dynamic>>> fetchAdminSliders() async {
-    for (final base in _adminApiBases) {
-      for (final endpoint in ['/adminapi/sliders', '/adminapi/slider']) {
-        try {
-          final response = await http
-              .get(
-                Uri.parse('$base$endpoint'),
-                headers: const {'Accept': 'application/json'},
-              )
-              .timeout(const Duration(milliseconds: 2500));
-
-          if (response.statusCode == 200) {
-            final decoded = jsonDecode(response.body);
-            final list = decoded is Map<String, dynamic>
-                ? (decoded['data'] as List<dynamic>? ?? const [])
-                : (decoded is List<dynamic> ? decoded : const []);
-            return list.whereType<Map<String, dynamic>>().map((item) {
-              return {
-                ...item,
-                '_resolvedBase': base,
-              };
-            }).toList();
-          }
-        } catch (_) {}
-      }
-    }
-    return const [];
+    return _fetchAdminList('sliders', const [
+      '/adminapi/sliders',
+      '/adminapi/slider',
+    ]);
   }
 
   /// Fetches live custom poster frames uploaded in the Admin Panel (/adminapi/frame).
   Future<List<Map<String, dynamic>>> fetchAdminFrames() async {
-    for (final base in _adminApiBases) {
-      for (final endpoint in ['/adminapi/frame', '/adminapi/frames']) {
-        try {
-          final response = await http
-              .get(
-                Uri.parse('$base$endpoint'),
-                headers: const {'Accept': 'application/json'},
-              )
-              .timeout(const Duration(milliseconds: 2500));
-
-          if (response.statusCode == 200) {
-            final decoded = jsonDecode(response.body);
-            final list = decoded is Map<String, dynamic>
-                ? (decoded['data'] as List<dynamic>? ?? const [])
-                : (decoded is List<dynamic> ? decoded : const []);
-            return list.whereType<Map<String, dynamic>>().map((item) {
-              return {
-                ...item,
-                '_resolvedBase': base,
-              };
-            }).toList();
-          }
-        } catch (_) {}
-      }
-    }
-    return const [];
+    return _fetchAdminList('frames', const [
+      '/adminapi/frame',
+      '/adminapi/frames',
+    ]);
   }
+}
+
+class _AdminListCacheEntry {
+  const _AdminListCacheEntry({required this.cachedAt, required this.items});
+
+  final DateTime cachedAt;
+  final List<Map<String, dynamic>> items;
 }

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
+import 'package:panchayat_post/core/services/app_config_service.dart';
 import 'package:panchayat_post/core/services/session_service.dart';
 import 'package:panchayat_post/core/widgets/panchayat_bottom_nav.dart';
 import 'package:panchayat_post/features/auth/data/auth_service.dart';
@@ -1015,6 +1016,17 @@ void main() {
       expect(sub.images[0].mediaType, 'video');
       expect(sub.images[1].isVideo, isTrue);
       expect(sub.images[1].mediaType, 'video');
+    });
+
+    test('resolveMediaUrl strips leaked server filesystem prefix before uploaded/', () {
+      final resolved = AppConfigService.instance.resolveMediaUrl(
+        '/root/panchayat-admin/panchayatpostbackend/uploaded/video/subcategoryVideos/1797396490557_37118.mp4',
+        baseUrlOverride: 'http://panchayat.kparkit.com',
+      );
+      expect(
+        resolved,
+        'http://panchayat.kparkit.com/uploaded/video/subcategoryVideos/1797396490557_37118.mp4',
+      );
     });
   });
 }
