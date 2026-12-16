@@ -967,4 +967,54 @@ void main() {
       expect(PosterFrames.list.where((f) => f.isPersonalFrame).length, 0);
     });
   });
+
+  group('Subcategory video support', () {
+    test('parses subcategory videos from images and videos arrays', () async {
+      final client = MockClient((request) async {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'upComingFestivals': [],
+              'subCategories': [
+                {
+                  '_id': 'sub_vid_1',
+                  'subcategoryName': 'Daily Video Quotes',
+                  'priority': 1,
+                  'images': [
+                    {
+                      '_id': 'img_v1',
+                      'path': 'uploaded/image/sub/quote_vid.mp4',
+                      'mediaType': 'video',
+                    },
+                  ],
+                  'videos': [
+                    {
+                      '_id': 'vid_2',
+                      'videoUrl': 'uploaded/video/sub/morning.mp4',
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+          200,
+        );
+      });
+
+      SharedPreferences.setMockInitialValues({});
+      final service = HomeContentService(
+        sessionService: SessionService(),
+        httpClient: client,
+      );
+      final result = await service.load();
+      expect(result.subcategories, hasLength(1));
+      final sub = result.subcategories.first;
+      expect(sub.images, hasLength(2));
+      expect(sub.images[0].isVideo, isTrue);
+      expect(sub.images[0].mediaType, 'video');
+      expect(sub.images[1].isVideo, isTrue);
+      expect(sub.images[1].mediaType, 'video');
+    });
+  });
 }

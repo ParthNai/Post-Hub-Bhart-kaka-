@@ -53,10 +53,12 @@ class _HomeCategoryItemData {
   const _HomeCategoryItemData({
     required this.imageUrl,
     required this.routeArguments,
+    this.isVideo = false,
   });
 
   final String imageUrl;
   final Map<String, dynamic> routeArguments;
+  final bool isVideo;
 }
 
 class _FestivalsScreenState extends State<FestivalsScreen>
@@ -1391,6 +1393,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
     required VoidCallback onTap,
     String? label,
     bool isLocked = false,
+    bool isVideo = false,
     double tileSize = 72.0,
     double? tileHeight,
     double tileWidth = 76.0,
@@ -1430,12 +1433,46 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(9.0),
-                    child: _buildAdminImage(
-                      imageUrl,
-                      width: innerImageWidth,
-                      height: innerImageHeight,
-                      fit: BoxFit.cover,
-                    ),
+                    child: (isVideo || isVideoMediaUrl(imageUrl))
+                        ? Container(
+                            width: innerImageWidth,
+                            height: innerImageHeight,
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                            ),
+                            child: const Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.play_circle_fill_rounded,
+                                    color: Colors.white,
+                                    size: 26.0,
+                                  ),
+                                  SizedBox(height: 2.0),
+                                  Text(
+                                    'VIDEO',
+                                    style: TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 8.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.8,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : _buildAdminImage(
+                            imageUrl,
+                            width: innerImageWidth,
+                            height: innerImageHeight,
+                            fit: BoxFit.cover,
+                          ),
                   ),
                 ),
                 if (isLocked)
@@ -1592,12 +1629,51 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                                     child: Stack(
                                       fit: StackFit.expand,
                                       children: [
-                                        _buildAdminImage(
-                                          item.imageUrl,
-                                          width: double.infinity,
-                                          height: double.infinity,
-                                          fit: BoxFit.contain,
-                                        ),
+                                        (item.isVideo ||
+                                                isVideoMediaUrl(item.imageUrl))
+                                            ? Container(
+                                                decoration: const BoxDecoration(
+                                                  gradient: LinearGradient(
+                                                    colors: [
+                                                      Color(0xFF1E293B),
+                                                      Color(0xFF0F172A),
+                                                    ],
+                                                    begin: Alignment.topLeft,
+                                                    end: Alignment.bottomRight,
+                                                  ),
+                                                ),
+                                                child: const Center(
+                                                  child: Column(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Icon(
+                                                        Icons
+                                                            .play_circle_fill_rounded,
+                                                        color: Colors.white,
+                                                        size: 44.0,
+                                                      ),
+                                                      SizedBox(height: 6.0),
+                                                      Text(
+                                                        'VIDEO',
+                                                        style: TextStyle(
+                                                          color: Colors.white70,
+                                                          fontSize: 10.5,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          letterSpacing: 1.0,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              )
+                                            : _buildAdminImage(
+                                                item.imageUrl,
+                                                width: double.infinity,
+                                                height: double.infinity,
+                                                fit: BoxFit.contain,
+                                              ),
                                         if (isLocked)
                                           const Positioned(
                                             top: 8,
@@ -1730,6 +1806,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                     _buildPosterSquareTile(
                       imageUrl: visibleItems[i].imageUrl,
                       isLocked: isLocked,
+                      isVideo: visibleItems[i].isVideo,
                       tileSize: circleSize,
                       tileWidth: circleSize,
                       onTap: () =>
@@ -1766,6 +1843,8 @@ class _FestivalsScreenState extends State<FestivalsScreen>
             for (var i = 0; i < templates.length; i++)
               if (i != index) templates[i],
           ];
+          final hasOnlyVideos =
+              templates.isNotEmpty && templates.every((t) => t.isVideo);
           final festival = FestivalItem(
             id: festivalBaseId,
             name: title,
@@ -1775,7 +1854,10 @@ class _FestivalsScreenState extends State<FestivalsScreen>
             category: isGreeting ? 'greetings' : 'custom',
             categoryName: title,
             imageAsset: selected.imageAsset,
-            isEditable: true,
+            isEditable: !hasOnlyVideos,
+            mediaType: hasOnlyVideos ? 'video' : 'image',
+            allowBottomFrameOnly: hasOnlyVideos,
+            framePosition: hasOnlyVideos ? 'bottom' : 'overlay',
             greetingId: isGreeting ? greetingId : null,
             recommendedFrameId: selected.recommendedFrameId,
             isLocked: isLocked,
@@ -1784,10 +1866,12 @@ class _FestivalsScreenState extends State<FestivalsScreen>
           );
           return _HomeCategoryItemData(
             imageUrl: selected.imageAsset,
+            isVideo: selected.isVideo,
             routeArguments: {
               'title': title,
               'imageAsset': selected.imageAsset,
-              'isEditable': true,
+              'mediaType': selected.mediaType,
+              'isEditable': !selected.isVideo,
               'autoOpenFirstTemplate': true,
               'festival': festival,
               if (subCategoryId != null && subCategoryId.isNotEmpty)
@@ -1837,6 +1921,8 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                     final subPrefix = section.id.isNotEmpty
                         ? section.id
                         : section.title.hashCode.toString();
+                    final isVideoItem =
+                        imgMeta?.isVideo ?? isVideoMediaUrl(imgUrl);
                     return FestivalPosterTemplate(
                       id: imageId.isNotEmpty
                           ? 'subcat_${subPrefix}_$imageId'
@@ -1849,7 +1935,10 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                       imageHeight: imgMeta?.imageHeight,
                       imageId: imageId.isNotEmpty ? imageId : null,
                       recommendedFrameId: imgMeta?.recommendedFrameId,
-                      isEditable: true,
+                      mediaType: isVideoItem ? 'video' : 'image',
+                      isEditable: !isVideoItem,
+                      allowBottomFrameOnly: isVideoItem,
+                      framePosition: isVideoItem ? 'bottom' : 'overlay',
                     );
                   }(),
               ],

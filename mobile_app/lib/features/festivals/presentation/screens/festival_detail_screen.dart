@@ -424,15 +424,39 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
         if (decoded is! Map<String, dynamic>) return;
 
         final rawData = decoded['data'];
-        List<dynamic> rawImages = const [];
+        final rawEntries = <({dynamic entry, bool forceVideo})>[];
         if (rawData is List) {
-          rawImages = rawData;
-        } else if (rawData is Map && rawData['images'] is List) {
-          rawImages = rawData['images'] as List<dynamic>;
-        } else if (decoded['images'] is List) {
-          rawImages = decoded['images'] as List<dynamic>;
+          for (final e in rawData) {
+            rawEntries.add((entry: e, forceVideo: false));
+          }
+        } else if (rawData is Map) {
+          if (rawData['images'] is List) {
+            for (final e in rawData['images'] as List) {
+              rawEntries.add((entry: e, forceVideo: false));
+            }
+          }
+          if (rawData['videos'] is List) {
+            for (final e in rawData['videos'] as List) {
+              rawEntries.add((entry: e, forceVideo: true));
+            }
+          }
+          if (rawData['subcategoryVideos'] is List) {
+            for (final e in rawData['subcategoryVideos'] as List) {
+              rawEntries.add((entry: e, forceVideo: true));
+            }
+          }
         }
-        if (rawImages.isEmpty) return;
+        if (rawEntries.isEmpty && decoded['images'] is List) {
+          for (final e in decoded['images'] as List) {
+            rawEntries.add((entry: e, forceVideo: false));
+          }
+        }
+        if (decoded['videos'] is List) {
+          for (final e in decoded['videos'] as List) {
+            rawEntries.add((entry: e, forceVideo: true));
+          }
+        }
+        if (rawEntries.isEmpty) return;
 
         final merged = List<FestivalPosterTemplate>.from(
           _currentFestival.posterTemplates,
@@ -446,14 +470,23 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
             .where((p) => p.isNotEmpty)
             .toSet();
 
-        for (var i = 0; i < rawImages.length; i++) {
-          final raw = rawImages[i];
-          if (raw is! Map) continue;
-          final map = Map<String, dynamic>.from(raw);
+        for (var i = 0; i < rawEntries.length; i++) {
+          final itemEntry = rawEntries[i];
+          final raw = itemEntry.entry;
+          final Map<String, dynamic> map;
+          if (raw is Map) {
+            map = Map<String, dynamic>.from(raw);
+          } else if (raw is String && raw.trim().isNotEmpty) {
+            map = {'path': raw.trim()};
+          } else {
+            continue;
+          }
           final imgId =
               (map['_id'] ?? map['imageId'] ?? map['id'] ?? '').toString().trim();
           final rawPath =
-              (map['path'] ?? map['image'] ?? map['url'] ?? '').toString().trim();
+              (map['path'] ?? map['videoUrl'] ?? map['url'] ?? map['image'] ?? '')
+                  .toString()
+                  .trim();
           final resolvedUrl = AppConfigService.instance.resolveMediaUrl(rawPath);
           if (resolvedUrl.isEmpty) continue;
 
@@ -464,6 +497,13 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
           }
           if (imgId.isNotEmpty) seenIds.add(imgId);
           if (normPath.isNotEmpty) seenPaths.add(normPath);
+
+          final rawMt =
+              (map['mediaType'] ?? map['type'] ?? '').toString().trim().toLowerCase();
+          final isVideoItem =
+              itemEntry.forceVideo ||
+              rawMt == 'video' ||
+              isVideoMediaUrl(resolvedUrl);
 
           final prefix = subCatId.isNotEmpty ? 'subcat_$subCatId' : 'greeting_$greetingId';
           merged.add(
@@ -480,7 +520,10 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
               recommendedFrameId: map['recommendedFrameId']?.toString(),
               imageWidth: _readImageDimension(map, 'imageWidth', 'width'),
               imageHeight: _readImageDimension(map, 'imageHeight', 'height'),
-              isEditable: true,
+              mediaType: isVideoItem ? 'video' : 'image',
+              isEditable: !isVideoItem,
+              allowBottomFrameOnly: isVideoItem,
+              framePosition: isVideoItem ? 'bottom' : 'overlay',
             ),
           );
         }
@@ -1041,6 +1084,10 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
             );
             _loadFestivalById(routeFestivalId);
           } else if (imageAsset.isNotEmpty) {
+            final argMediaType =
+                routeArgs['mediaType']?.toString().trim().toLowerCase() ??
+                (isVideoMediaUrl(imageAsset) ? 'video' : 'image');
+            final isArgVideo = argMediaType == 'video';
             _currentFestival = FestivalItem(
               id: 'custom_${imageAsset.hashCode}',
               name: title,
@@ -1052,7 +1099,10 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                   : 'custom',
               categoryName: title,
               imageAsset: imageAsset,
-              isEditable: isEditable,
+              isEditable: !isArgVideo && isEditable,
+              mediaType: isArgVideo ? 'video' : 'image',
+              allowBottomFrameOnly: isArgVideo,
+              framePosition: isArgVideo ? 'bottom' : 'overlay',
               greetingId: routeArgs['greetingId']?.toString(),
               templateCount: 1,
               posterTemplates: [
@@ -1078,6 +1128,10 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                       (routeArgs['height'] as num?)?.toDouble(),
                   recommendedFrameId: routeArgs['recommendedFrameId']
                       ?.toString(),
+                  mediaType: isArgVideo ? 'video' : 'image',
+                  isEditable: !isArgVideo && isEditable,
+                  allowBottomFrameOnly: isArgVideo,
+                  framePosition: isArgVideo ? 'bottom' : 'overlay',
                 ),
               ],
             );

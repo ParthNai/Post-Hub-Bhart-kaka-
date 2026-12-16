@@ -1912,25 +1912,27 @@ class PosterFrameOverlay extends StatelessWidget {
         baseHeight: imgH,
       );
 
-      return Stack(
-        clipBehavior: Clip.none,
-        children: [
-          // 1. The Transparent Admin Frame Graphic Overlay
-          Positioned.fill(
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: _buildResolvedImage(
-                  effectiveImage,
-                  fit: BoxFit.fill,
-                  fallback: const SizedBox.shrink(),
+      return _wrapInteractiveCanvas(
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            // 1. The Transparent Admin Frame Graphic Overlay
+            Positioned.fill(
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: _buildResolvedImage(
+                    effectiveImage,
+                    fit: BoxFit.fill,
+                    fallback: const SizedBox.shrink(),
+                  ),
                 ),
               ),
             ),
-          ),
 
-          // 2. Image & Text Regions
-          ...regionLayers,
-        ],
+            // 2. Image & Text Regions
+            ...regionLayers,
+          ],
+        ),
       );
     }
 
@@ -2927,6 +2929,26 @@ class PosterFrameOverlay extends StatelessWidget {
             ),
           ),
         ),
+      );
+    }
+
+    if (!isRecipientPhotoSlot) {
+      final resolvedUrl = imageUrl ?? _effectivePhotoUrl;
+      final basePhoto = SizedBox(
+        width: width,
+        height: height,
+        child: _wrapMirrorTransform(
+          _buildResolvedImage(
+            resolvedUrl,
+            fit: fit,
+            fallback: _fallbackAvatar(),
+          ),
+        ),
+      );
+      return _wrapPhotoGesture(
+        _wrapFreeTransform(basePhoto),
+        width,
+        height,
       );
     }
 
