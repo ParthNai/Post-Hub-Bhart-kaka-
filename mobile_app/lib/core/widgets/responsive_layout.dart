@@ -479,7 +479,14 @@ class DesktopTopHeaderBar extends StatelessWidget {
             children: [
               InkWell(
                 onTap: onNotificationTap ??
-                    () => Navigator.of(context).pushNamed(AppRoutes.settings),
+                    () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('No new notifications.'),
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                    },
                 borderRadius: BorderRadius.circular(20.0),
                 child: Container(
                   width: 36.0,
@@ -709,13 +716,6 @@ class DesktopNavigationShell extends StatelessWidget {
                           isSelected: activeRouteName == AppRoutes.profile,
                           onTap: () =>
                               _navigateToRoute(context, AppRoutes.profile),
-                        ),
-                        _DesktopSidebarItem(
-                          icon: Icons.settings_outlined,
-                          label: 'Settings',
-                          isSelected: activeRouteName == AppRoutes.settings,
-                          onTap: () =>
-                              _navigateToRoute(context, AppRoutes.settings),
                         ),
                         _DesktopSidebarItem(
                           icon: Icons.workspace_premium_outlined,

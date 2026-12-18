@@ -113,6 +113,7 @@ void main() {
         expect(find.byType(DesktopNavigationShell), findsOneWidget);
         expect(find.text('Desktop Studio'), findsOneWidget);
         expect(find.text('WhatsApp Support'), findsOneWidget);
+        expect(find.text('Settings'), findsNothing);
         expect(find.text('Trending'), findsOneWidget);
         expect(find.text('Upcoming'), findsWidgets);
         expect(find.text('Text + Frame'), findsOneWidget);

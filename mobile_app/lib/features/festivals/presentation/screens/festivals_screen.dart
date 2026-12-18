@@ -620,7 +620,14 @@ class _FestivalsScreenState extends State<FestivalsScreen>
           if (isDesktop) ...[
             const SizedBox(width: 10.0),
             InkWell(
-              onTap: () => Navigator.of(context).pushNamed(AppRoutes.settings),
+              onTap: () {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('No new notifications.'),
+                    duration: Duration(seconds: 2),
+                  ),
+                );
+              },
               borderRadius: BorderRadius.circular(20.0),
               child: Container(
                 width: 36.0,
@@ -2544,125 +2551,143 @@ class _FestivalsScreenState extends State<FestivalsScreen>
     }
 
     final isDesktop = isDesktopViewport(context);
-    final heroMaxWidth = isDesktop ? 820.0 : double.infinity;
-    final heroHorizontalPad = isDesktop ? 16.0 : 12.0;
+    final heroHorizontalPad = isDesktop ? 20.0 : 12.0;
     final viewportWidth = MediaQuery.sizeOf(context).width;
     final effectiveHeroWidth =
-        ((isDesktop && viewportWidth > 820.0 ? 820.0 : viewportWidth) -
+        ((isDesktop ? viewportWidth - 520.0 : viewportWidth) -
                 (heroHorizontalPad * 2))
-            .clamp(240.0, 820.0);
+            .clamp(240.0, 960.0);
     final hasLandscapeHeroAd = _heroSliders.any((s) => s['isHeroAd'] == 'true');
     final heroHeight = hasLandscapeHeroAd
-        ? (effectiveHeroWidth * 9.0 / 16.0 + 36.0).clamp(210.0, 380.0)
-        : (isDesktop ? 340.0 : 245.0);
+        ? (effectiveHeroWidth * 9.0 / 16.0).clamp(210.0, 340.0)
+        : (isDesktop ? 310.0 : 245.0);
 
     return Column(
       children: [
         const SizedBox(height: 6.0),
-        Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: heroMaxWidth),
-            child: SizedBox(
-              height: heroHeight,
-              child: Stack(
-                children: [
-                  PageView.builder(
-                    controller: _heroPageController,
-                    itemCount: _heroSliders.length > 1 ? null : _heroSliders.length,
-                    onPageChanged: (index) {
-                      setState(() => _heroCurrentPage = index);
-                    },
-                    itemBuilder: (context, index) {
-                      final slider = _heroSliders[index % _heroSliders.length];
-                      final imageUrl = slider['imageUrl'] ?? '';
-                      return Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: heroHorizontalPad,
+        SizedBox(
+          height: heroHeight,
+          child: Stack(
+            children: [
+              PageView.builder(
+                controller: _heroPageController,
+                itemCount: _heroSliders.length > 1 ? null : _heroSliders.length,
+                onPageChanged: (index) {
+                  setState(() => _heroCurrentPage = index);
+                },
+                itemBuilder: (context, index) {
+                  final slider = _heroSliders[index % _heroSliders.length];
+                  final imageUrl = slider['imageUrl'] ?? '';
+                  return Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: heroHorizontalPad,
+                    ),
+                    child: GestureDetector(
+                      onTap: () => _onHeroSlideTapped(slider),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(22.0),
+                          color: const Color(0xFFFFFBF2),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.06),
+                              blurRadius: 14,
+                              offset: const Offset(0, 5),
+                            ),
+                          ],
                         ),
-                        child: GestureDetector(
-                          onTap: () => _onHeroSlideTapped(slider),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(22.0),
-                              color: const Color(0xFFF1F5F9),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.08),
-                                  blurRadius: 14,
-                                  offset: const Offset(0, 5),
-                                ),
-                              ],
+                        clipBehavior: Clip.antiAlias,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            // Subtle ambient backdrop so wide cards feel edge-to-edge without cropping the banner
+                            Opacity(
+                              opacity: 0.16,
+                              child: Image.network(
+                                imageUrl,
+                                width: double.infinity,
+                                height: double.infinity,
+                                fit: BoxFit.cover,
+                                gaplessPlayback: true,
+                                errorBuilder: (_, _, _) =>
+                                    const SizedBox.shrink(),
+                              ),
                             ),
-                            clipBehavior: Clip.antiAlias,
-                            child: Image.network(
-                              imageUrl,
-                              width: double.infinity,
-                              height: double.infinity,
-                              fit: BoxFit.cover,
-                              gaplessPlayback: true,
-                              errorBuilder: (_, _, _) =>
-                                  const SizedBox.shrink(),
+                            Container(
+                              color: Colors.white.withValues(alpha: 0.35),
                             ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  if (isDesktop && _heroSliders.length > 1) ...[
-                    Positioned(
-                      left: 24.0,
-                      top: 0,
-                      bottom: 0,
-                      child: Center(
-                        child: Material(
-                          color: Colors.white.withValues(alpha: 0.9),
-                          shape: const CircleBorder(),
-                          elevation: 3,
-                          child: IconButton(
-                            tooltip: 'Previous slide',
-                            icon: const Icon(
-                              Icons.chevron_left_rounded,
-                              color: Color(0xFF0F172A),
+                            Center(
+                              child: Image.network(
+                                imageUrl,
+                                width: double.infinity,
+                                height: double.infinity,
+                                fit: BoxFit.contain,
+                                gaplessPlayback: true,
+                                errorBuilder: (_, _, _) =>
+                                    const SizedBox.shrink(),
+                              ),
                             ),
-                            onPressed: () {
-                              _heroPageController.previousPage(
-                                duration: const Duration(milliseconds: 280),
-                                curve: Curves.easeOut,
-                              );
-                            },
-                          ),
+                          ],
                         ),
                       ),
                     ),
-                    Positioned(
-                      right: 24.0,
-                      top: 0,
-                      bottom: 0,
-                      child: Center(
-                        child: Material(
-                          color: Colors.white.withValues(alpha: 0.9),
-                          shape: const CircleBorder(),
-                          elevation: 3,
-                          child: IconButton(
-                            tooltip: 'Next slide',
-                            icon: const Icon(
-                              Icons.chevron_right_rounded,
-                              color: Color(0xFF0F172A),
-                            ),
-                            onPressed: () {
-                              _heroPageController.nextPage(
-                                duration: const Duration(milliseconds: 280),
-                                curve: Curves.easeOut,
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
+                  );
+                },
               ),
-            ),
+              if (isDesktop && _heroSliders.length > 1) ...[
+                Positioned(
+                  left: 28.0,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: Material(
+                      color: Colors.white.withValues(alpha: 0.9),
+                      shape: const CircleBorder(),
+                      elevation: 3,
+                      child: IconButton(
+                        tooltip: 'Previous slide',
+                        icon: const Icon(
+                          Icons.chevron_left_rounded,
+                          color: Color(0xFF0F172A),
+                        ),
+                        onPressed: () {
+                          _heroPageController.previousPage(
+                            duration: const Duration(milliseconds: 280),
+                            curve: Curves.easeOut,
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 28.0,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: Material(
+                      color: Colors.white.withValues(alpha: 0.9),
+                      shape: const CircleBorder(),
+                      elevation: 3,
+                      child: IconButton(
+                        tooltip: 'Next slide',
+                        icon: const Icon(
+                          Icons.chevron_right_rounded,
+                          color: Color(0xFF0F172A),
+                        ),
+                        onPressed: () {
+                          _heroPageController.nextPage(
+                            duration: const Duration(milliseconds: 280),
+                            curve: Curves.easeOut,
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
         if (_heroSliders.length > 1) ...[

@@ -418,7 +418,8 @@ class SubscriptionService {
   /// Generates a unique per-export `requestId` so retries are idempotent.
   String generateRequestId() {
     final ts = DateTime.now().microsecondsSinceEpoch;
-    final rand = Random.secure().nextInt(1 << 32).toRadixString(16);
+    // Keep bit-shift within signed 32-bit range so Flutter Web (JS) never overflows to 0.
+    final rand = Random.secure().nextInt(0x7FFFFFFF).toRadixString(16);
     return 'export_${ts}_$rand';
   }
 
