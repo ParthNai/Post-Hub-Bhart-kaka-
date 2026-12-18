@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:panchayat_post/core/constants/app_colors.dart';
+import 'package:panchayat_post/core/models/app_remote_config.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
+import 'package:panchayat_post/core/services/app_config_service.dart';
 import 'package:panchayat_post/core/services/app_init_service.dart';
 import 'package:panchayat_post/core/services/session_service.dart';
 import 'package:panchayat_post/core/theme/app_theme.dart';
 import 'package:panchayat_post/features/splash/presentation/screens/splash_screen.dart';
 import 'package:panchayat_post/features/splash/presentation/widgets/brand_logo_widget.dart';
 import 'package:panchayat_post/features/splash/presentation/widgets/dual_arc_loading_indicator.dart';
-import 'package:panchayat_post/features/splash/presentation/widgets/splash_background_painter.dart';
+import 'package:panchayat_post/features/splash/presentation/widgets/video_preloader_view.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:video_player/video_player.dart';
 
 class MockAppInitService extends AppInitService {
   MockAppInitService(this._mockState);
@@ -60,24 +64,16 @@ void main() {
       await tester.pumpWidget(createTestApp(initService: mockService));
       await tester.pump();
 
-      // 1. Verify custom wave background painter is present
-      expect(
-        find.byWidgetPredicate(
-          (widget) => widget is CustomPaint && widget.painter is SplashBackgroundPainter,
-        ),
-        findsOneWidget,
-      );
-
-      // 2. Verify Brand Logo Widget is present
+      // 1. Verify Brand Logo Widget is present
       expect(find.byType(BrandLogoWidget), findsOneWidget);
 
-      // 3. Verify Brand Title "Panchayat Post"
+      // 2. Verify Brand Title "Panchayat Post"
       expect(find.text('Panchayat Post'), findsOneWidget);
 
-      // 4. Verify Brand Tagline "Create. Celebrate. Share."
-      expect(find.text('Create. Celebrate. Share.'), findsOneWidget);
+      // 3. Verify Brand Tagline
+      expect(find.text(AppConfigService.instance.config.preloaderTagline), findsOneWidget);
 
-      // 5. Verify Dual-arc brand animated loading indicator is present
+      // 4. Verify Dual-arc brand animated loading indicator is present
       expect(find.byType(DualArcLoadingIndicator), findsOneWidget);
 
       // Complete the mock service and settle
@@ -170,7 +166,7 @@ void main() {
         // Check for layout overflows
         expect(tester.takeException(), isNull);
         expect(find.text('Panchayat Post'), findsOneWidget);
-        expect(find.text('Create. Celebrate. Share.'), findsOneWidget);
+        expect(find.text(AppConfigService.instance.config.preloaderTagline), findsOneWidget);
         expect(find.byType(DualArcLoadingIndicator), findsOneWidget);
 
         mockService.shouldComplete = true;
@@ -179,4 +175,219 @@ void main() {
       });
     }
   });
+
+  testWidgets('VideoPreloaderView uses mixWithOthers audio focus option', (
+    tester,
+  ) async {
+    VideoPlayerOptions? capturedOptions;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: VideoPreloaderView(
+            videoUrl: 'https://example.test/preloader.mp4',
+            controllerFactory: (uri, options) {
+              capturedOptions = options;
+              return VideoPlayerController.networkUrl(
+                uri,
+                videoPlayerOptions: options,
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(capturedOptions, isNotNull);
+    expect(capturedOptions!.mixWithOthers, isTrue);
+  });
+
+  testWidgets(
+    'Tapping preloader Skip keeps authenticated user logged in and goes to Home',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'is_first_time_user': false,
+        'auth_token': 'valid-jwt-token',
+        'user_id': 'user-123',
+      });
+      final previousConfig = AppConfigService.instance.configNotifier.value;
+      addTearDown(() {
+        AppConfigService.instance.configNotifier.value = previousConfig;
+      });
+
+      AppConfigService.instance.configNotifier.value = AppRemoteConfig(
+        platform: previousConfig.platform,
+        schemaVersion: previousConfig.schemaVersion,
+        publishedAt: previousConfig.publishedAt,
+        preloaderEnabled: true,
+        preloaderPrimaryColor: previousConfig.preloaderPrimaryColor,
+        preloaderSecondaryColor: previousConfig.preloaderSecondaryColor,
+        preloaderMediaType: 'video',
+        preloaderVideoUrl: 'https://example.test/splash.mp4',
+        preloaderSkipButtonEnabled: true,
+        themeMode: previousConfig.themeMode,
+        primaryAccentColor: previousConfig.primaryAccentColor,
+        isHeroVisible: previousConfig.isHeroVisible,
+        heroBadge: previousConfig.heroBadge,
+        heroHeadline: previousConfig.heroHeadline,
+        heroSubtitle: previousConfig.heroSubtitle,
+        screens: previousConfig.screens,
+        templates: previousConfig.templates,
+      );
+
+      final pendingInitService = CompletableMockAppInitService(
+        SessionState.authenticated,
+      );
+      final sessionService = SessionService();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          initialRoute: AppRoutes.splash,
+          routes: {
+            AppRoutes.splash: (context) => SplashScreen(
+              initService: pendingInitService,
+              sessionService: sessionService,
+            ),
+            AppRoutes.welcome: (context) =>
+                const Scaffold(body: Center(child: Text('Screen 02 Welcome'))),
+            AppRoutes.home: (context) =>
+                const Scaffold(body: Center(child: Text('Screen 06 Home'))),
+          },
+        ),
+      );
+      await tester.pump();
+
+      final skipBtn = find.byKey(const ValueKey('preloader_skip_button'));
+      expect(skipBtn, findsOneWidget);
+
+      // Tap Skip immediately while AppInitService.initialize() is still pending
+      await tester.tap(skipBtn);
+      await tester.pumpAndSettle();
+
+      pendingInitService.shouldComplete = true;
+      await tester.pump(const Duration(milliseconds: 60));
+
+      expect(find.text('Screen 06 Home'), findsOneWidget);
+      expect(find.text('Screen 02 Welcome'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Tapping default preloader Skip (without video) keeps authenticated user logged in and goes to Home',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'is_first_time_user': false,
+        'auth_token': 'valid-jwt-token',
+        'user_id': 'user-123',
+      });
+      final previousConfig = AppConfigService.instance.configNotifier.value;
+      addTearDown(() {
+        AppConfigService.instance.configNotifier.value = previousConfig;
+      });
+
+      AppConfigService.instance.configNotifier.value = AppRemoteConfig(
+        platform: previousConfig.platform,
+        schemaVersion: previousConfig.schemaVersion,
+        publishedAt: previousConfig.publishedAt,
+        preloaderPrimaryColor: previousConfig.preloaderPrimaryColor,
+        preloaderSecondaryColor: previousConfig.preloaderSecondaryColor,
+        preloaderMediaType: 'none',
+        preloaderVideoUrl: null,
+        preloaderSkipButtonEnabled: true,
+        themeMode: previousConfig.themeMode,
+        primaryAccentColor: previousConfig.primaryAccentColor,
+        isHeroVisible: previousConfig.isHeroVisible,
+        heroBadge: previousConfig.heroBadge,
+        heroHeadline: previousConfig.heroHeadline,
+        heroSubtitle: previousConfig.heroSubtitle,
+        screens: previousConfig.screens,
+        templates: previousConfig.templates,
+      );
+
+      final pendingInitService = CompletableMockAppInitService(
+        SessionState.authenticated,
+      );
+      final sessionService = SessionService();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          initialRoute: AppRoutes.splash,
+          routes: {
+            AppRoutes.splash: (context) => SplashScreen(
+              initService: pendingInitService,
+              sessionService: sessionService,
+            ),
+            AppRoutes.welcome: (context) =>
+                const Scaffold(body: Center(child: Text('Screen 02 Welcome'))),
+            AppRoutes.home: (context) =>
+                const Scaffold(body: Center(child: Text('Screen 06 Home'))),
+          },
+        ),
+      );
+      await tester.pump();
+
+      final skipBtn = find.byKey(
+        const ValueKey('emblem_preloader_skip_button'),
+      );
+      expect(skipBtn, findsOneWidget);
+
+      await tester.tap(skipBtn);
+      await tester.pumpAndSettle();
+
+      pendingInitService.shouldComplete = true;
+      await tester.pump(const Duration(milliseconds: 60));
+
+      expect(find.text('Screen 06 Home'), findsOneWidget);
+      expect(find.text('Screen 02 Welcome'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Video preloader waits until safety fallback when video has not finished yet and navigates once fallback triggers',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({'is_first_time_user': true});
+      final previousConfig = AppConfigService.instance.configNotifier.value;
+      addTearDown(() {
+        AppConfigService.instance.configNotifier.value = previousConfig;
+      });
+
+      AppConfigService.instance.configNotifier.value = AppRemoteConfig(
+        platform: previousConfig.platform,
+        schemaVersion: previousConfig.schemaVersion,
+        publishedAt: previousConfig.publishedAt,
+        preloaderEnabled: true,
+        preloaderPrimaryColor: previousConfig.preloaderPrimaryColor,
+        preloaderSecondaryColor: previousConfig.preloaderSecondaryColor,
+        preloaderMediaType: 'video',
+        preloaderVideoUrl: 'https://example.test/splash.mp4',
+        preloaderVideoLoop: true,
+        preloaderDurationSeconds: 10.0,
+        preloaderSkipButtonEnabled: true,
+        themeMode: previousConfig.themeMode,
+        primaryAccentColor: previousConfig.primaryAccentColor,
+        isHeroVisible: previousConfig.isHeroVisible,
+        heroBadge: previousConfig.heroBadge,
+        heroHeadline: previousConfig.heroHeadline,
+        heroSubtitle: previousConfig.heroSubtitle,
+        screens: previousConfig.screens,
+        templates: previousConfig.templates,
+      );
+
+      final initService = MockAppInitService(SessionState.firstTime);
+      await tester.pumpWidget(createTestApp(initService: initService));
+      await tester.pump();
+
+      // Still on splash while waiting for video playback / fallback
+      expect(find.byType(VideoPreloaderView), findsOneWidget);
+
+      // Advance past the 10-second start fallback timer
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Screen 02 Welcome'), findsOneWidget);
+    },
+  );
 }

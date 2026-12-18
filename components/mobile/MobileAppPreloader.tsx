@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 interface MobileAppPreloaderProps {
   primaryColor?: string;
@@ -30,24 +30,41 @@ export function MobileAppPreloader({
   onComplete,
 }: MobileAppPreloaderProps) {
   const [progress, setProgress] = useState(0);
-  const isVideo = (mediaType === "video" || Boolean(videoUrl)) && Boolean(videoUrl && videoUrl.trim().length > 0);
+  const [videoDurationMs, setVideoDurationMs] = useState<number | null>(null);
+  const onCompleteRef = useRef(onComplete);
+  const completedRef = useRef(false);
 
   useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
+
+  const isVideo = (mediaType === "video" || Boolean(videoUrl)) && Boolean(videoUrl && videoUrl.trim().length > 0);
+
+  const triggerComplete = () => {
+    if (completedRef.current) return;
+    completedRef.current = true;
+    onCompleteRef.current();
+  };
+
+  useEffect(() => {
+    if (completedRef.current) return;
     const startTime = Date.now();
-    const targetDuration = Math.max(800, durationMs);
+    const effectiveDuration = isVideo
+      ? Math.max(durationMs, videoDurationMs ?? 0, 2200)
+      : Math.max(800, durationMs);
     const interval = setInterval(() => {
       const elapsed = Date.now() - startTime;
-      const pct = Math.min(100, Math.round((elapsed / targetDuration) * 100));
+      const pct = Math.min(100, Math.round((elapsed / effectiveDuration) * 100));
       setProgress(pct);
 
-      if (elapsed >= targetDuration) {
+      if (elapsed >= effectiveDuration) {
         clearInterval(interval);
-        onComplete();
+        triggerComplete();
       }
     }, 50);
 
     return () => clearInterval(interval);
-  }, [durationMs, onComplete]);
+  }, [durationMs, isVideo, videoDurationMs]);
 
   return (
     <div
@@ -72,9 +89,22 @@ export function MobileAppPreloader({
           <video
             src={videoUrl}
             autoPlay
-            loop
             muted
             playsInline
+            onLoadedMetadata={(e) => {
+              const dur = e.currentTarget.duration;
+              if (Number.isFinite(dur) && dur > 0) {
+                setVideoDurationMs(Math.round(dur * 1000) + 300);
+              }
+            }}
+            onTimeUpdate={(e) => {
+              const { currentTime, duration } = e.currentTarget;
+              if (Number.isFinite(duration) && duration > 0) {
+                setProgress(Math.min(100, Math.round((currentTime / duration) * 100)));
+              }
+            }}
+            onEnded={triggerComplete}
+            onError={triggerComplete}
             style={{
               position: "absolute",
               inset: 0,
@@ -130,7 +160,7 @@ export function MobileAppPreloader({
       <div style={{ width: "100%", display: "flex", justifyContent: "flex-end", zIndex: 10 }}>
         {skipButtonEnabled && (
           <button
-            onClick={onComplete}
+            onClick={triggerComplete}
             type="button"
             style={{
               padding: "6px 14px",

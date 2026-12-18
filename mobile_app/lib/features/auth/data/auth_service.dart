@@ -428,7 +428,7 @@ class AuthService {
     return refreshedAfterRegister ?? newProfile;
   }
 
-  /// Logs in a user with username and password.
+  /// Logs in a user with mobile number (or username) and PIN/password.
   Future<UserProfile> login({
     required String username,
     required String password,
@@ -436,7 +436,12 @@ class AuthService {
   }) async {
     PosterFrames.clearPersonalFrames();
     SubscriptionService.instance.clear();
-    final cleanUsername = username.trim();
+    final trimmedInput = username.trim();
+    final normalizedPhone = UserProfile.normalizeLocalPhone(trimmedInput);
+    final cleanUsername =
+        normalizedPhone.length == 10 && RegExp(r'^[\d\s+\-()]+$').hasMatch(trimmedInput)
+            ? normalizedPhone
+            : trimmedInput;
     final activeBase = AppConfigService.instance.serverBaseUrl.replaceAll(
       RegExp(r'/+$'),
       '',

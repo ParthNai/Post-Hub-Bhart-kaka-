@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:panchayat_post/features/auth/data/auth_service.dart';
 import '../localization/locale_controller.dart';
 import 'app_config_service.dart';
 import 'firebase_notification_service.dart';
@@ -22,10 +23,12 @@ class AppInitResult {
 class AppInitService {
   AppInitService({
     SessionService? sessionService,
+    this.authService,
     this.localeController,
   }) : _sessionService = sessionService ?? SessionService();
 
   final SessionService _sessionService;
+  final AuthService? authService;
   final LocaleController? localeController;
 
   /// Default minimum duration the splash screen remains visible (in ms)
@@ -40,12 +43,34 @@ class AppInitService {
 
     try {
       await _loadConfiguration();
-      final configDuration = (AppConfigService.instance.config.preloaderDurationSeconds * 1000).toInt();
-      final targetMs = minDurationMs != minSplashDurationMs ? minDurationMs : configDuration.clamp(1000, 30000);
+      await AppConfigService.instance.waitForInitialConfigSync();
+
+      final config = AppConfigService.instance.config;
+      final hasVideoPreloader =
+          config.preloaderEnabled &&
+          config.preloaderMediaType == 'video' &&
+          config.preloaderVideoUrl != null &&
+          config.preloaderVideoUrl!.trim().isNotEmpty;
+      final configDuration = (config.preloaderDurationSeconds * 1000).toInt();
+
+      // When a video preloader is active, SplashScreen itself waits for the
+      // video playback to complete; do not add an extra sleep that would freeze
+      // the last frame of shorter videos.
+      final int targetMs;
+      if (minDurationMs != minSplashDurationMs) {
+        targetMs = minDurationMs;
+      } else if (hasVideoPreloader) {
+        targetMs = 0;
+      } else if (config.preloaderEnabled) {
+        final desiredMs = configDuration.clamp(1000, 10000);
+        targetMs = (desiredMs - stopwatch.elapsedMilliseconds).clamp(0, desiredMs);
+      } else {
+        targetMs = (800 - stopwatch.elapsedMilliseconds).clamp(0, 800);
+      }
 
       final futures = <Future<dynamic>>[
         _sessionService.checkSession(),
-        Future<void>.delayed(Duration(milliseconds: targetMs)),
+        if (targetMs > 0) Future<void>.delayed(Duration(milliseconds: targetMs)),
       ];
 
       final controller = localeController;
@@ -56,6 +81,10 @@ class AppInitService {
       final results = await Future.wait<dynamic>(futures);
       determinedSession = results[0] as SessionState;
       if (determinedSession == SessionState.authenticated) {
+        unawaited(
+          (authService ?? AuthService(sessionService: _sessionService))
+              .getCurrentUser(refreshRemote: true),
+        );
         unawaited(
           FirebaseNotificationService.instance.syncDeviceTokenWithBackend(),
         );

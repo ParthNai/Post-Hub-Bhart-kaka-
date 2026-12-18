@@ -1,9 +1,14 @@
 import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:image/image.dart' as img;
 import 'package:panchayat_post/core/constants/app_assets.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
+import 'package:panchayat_post/core/services/background_remover_service.dart';
 import 'package:panchayat_post/core/widgets/legal_dialog_helper.dart';
 import 'package:panchayat_post/features/auth/data/auth_service.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_form_schema.dart';
@@ -43,6 +48,15 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   final Map<String, String?> _fieldErrors = {};
 
   String? _selectedCategoryKey;
+
+  /// For multi_select fields: map of field.key -> Set of selected values
+  final Map<String, Set<String>> _multiSelectValues = {};
+
+  /// "Other" text for allowOther multi_select fields
+  final Map<String, TextEditingController> _otherControllers = {};
+
+  /// For allowMultiple category: selected category keys
+  final Set<String> _selectedCategoryKeys = {};
   bool _obscurePin = true;
   bool _obscureConfirmPin = true;
 
@@ -59,11 +73,11 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     _authService = widget.authService ?? AuthService();
 
     _termsRecognizer = TapGestureRecognizer()
-      ..onTap =
-          () => LegalDialogHelper.showPolicyDialog(context, isPrivacy: false);
+      ..onTap = () =>
+          LegalDialogHelper.showPolicyDialog(context, isPrivacy: false);
     _privacyRecognizer = TapGestureRecognizer()
-      ..onTap =
-          () => LegalDialogHelper.showPolicyDialog(context, isPrivacy: true);
+      ..onTap = () =>
+          LegalDialogHelper.showPolicyDialog(context, isPrivacy: true);
 
     _loadSchema();
   }
@@ -71,6 +85,9 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   @override
   void dispose() {
     for (final c in _controllers.values) {
+      c.dispose();
+    }
+    for (final c in _otherControllers.values) {
       c.dispose();
     }
     _confirmPinController.dispose();
@@ -149,15 +166,39 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
       );
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
+      final lowerKey = field.key.toLowerCase();
+      final isLogoOrSymbol =
+          lowerKey.contains('logo') ||
+          lowerKey.contains('symbol') ||
+          lowerKey.contains('party');
+      var uploadBytes = bytes;
+      var preserveTransparency = isLogoOrSymbol;
+      if (!isLogoOrSymbol) {
+        final cutout = await BackgroundRemoverService.instance
+            .removeBackgroundOrFallback(
+              originalBytes: bytes,
+              filePath: picked.path,
+            );
+        uploadBytes = cutout.bytes;
+        preserveTransparency = cutout.removedBackground;
+      }
+      uploadBytes = _compressRegistrationImage(
+        uploadBytes,
+        preserveTransparency: preserveTransparency,
+      );
       final uploadedStr = await _authService.saveProfilePhoto(
         userId: 'register_temp',
-        imageBytes: bytes,
-        fileName: picked.name,
+        imageBytes: uploadBytes,
+        fileName: preserveTransparency
+            ? 'registration_image.png'
+            : 'registration_image.jpg',
       );
       if (!mounted) return;
       setState(() {
         _imageValues[field.key] = uploadedStr;
-        _imageNames[field.key] = picked.name;
+        _imageNames[field.key] = preserveTransparency
+            ? BackgroundRemoverService.ensurePngFileName(picked.name)
+            : picked.name;
         _fieldErrors.remove(field.key);
       });
     } on AuthException catch (e) {
@@ -177,6 +218,37 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
         ),
       );
     }
+  }
+
+  Uint8List _compressRegistrationImage(
+    List<int> imageBytes, {
+    required bool preserveTransparency,
+  }) {
+    final decoded = img.decodeImage(Uint8List.fromList(imageBytes));
+    if (decoded == null) {
+      throw AuthException('The selected image could not be processed.');
+    }
+
+    Uint8List? compressed;
+    var maxDimension = 512;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final resized =
+          decoded.width > maxDimension || decoded.height > maxDimension
+          ? (decoded.width >= decoded.height
+                ? img.copyResize(decoded, width: maxDimension)
+                : img.copyResize(decoded, height: maxDimension))
+          : decoded;
+      compressed = Uint8List.fromList(
+        preserveTransparency
+            ? img.encodePng(resized, level: 9)
+            : img.encodeJpg(resized, quality: 65),
+      );
+      if (compressed.length <= 384 * 1024) return compressed;
+      maxDimension = (maxDimension * 0.75).round();
+    }
+    throw AuthException(
+      'Image is too large to attach. Choose a smaller image and try again.',
+    );
   }
 
   Future<void> _handleRegister() async {
@@ -241,6 +313,16 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
           if (imgVal != null && imgVal.isNotEmpty) {
             customDetails[f.key] = imgVal;
           }
+        } else if (f.type == 'multi_select') {
+          final selected = List<String>.from(_multiSelectValues[f.key] ?? {});
+          if (f.allowOther) {
+            final other = (_otherControllers[f.key]?.text ?? '').trim();
+            if (other.isNotEmpty) selected.add(other);
+          }
+          if (selected.isNotEmpty) customDetails[f.key] = selected;
+        } else if (f.type == 'select') {
+          final val = _controllerFor(f.key).text.trim();
+          if (val.isNotEmpty) customDetails[f.key] = val;
         } else {
           final rawVal = _controllerFor(f.key).text.trim();
           if (rawVal.isNotEmpty) {
@@ -261,9 +343,17 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
         fullName: name,
         username: mobile,
         password: pin,
-        userCategory: schema.enabled ? _selectedCategoryKey : null,
-        customDetails:
-            schema.enabled && customDetails.isNotEmpty ? customDetails : null,
+        userCategory: schema.enabled
+            ? (_selectedCategoryKeys.isNotEmpty
+                  ? _selectedCategoryKeys.first
+                  : _selectedCategoryKey)
+            : null,
+        userCategories: schema.enabled && _selectedCategoryKeys.isNotEmpty
+            ? _selectedCategoryKeys.toList()
+            : null,
+        customDetails: schema.enabled && customDetails.isNotEmpty
+            ? customDetails
+            : null,
       );
 
       if (!mounted) return;
@@ -284,10 +374,8 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
           arguments: user,
         );
       } else {
-        Navigator.of(context).pushNamedAndRemoveUntil(
-          AppRoutes.home,
-          (route) => false,
-        );
+        Navigator.of(context)
+            .pushNamedAndRemoveUntil(AppRoutes.home, (route) => false);
       }
     } on AuthException catch (e) {
       if (!mounted) return;
@@ -324,124 +412,126 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDesktop = isDesktopViewport(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: isDesktop ? const Color(0xFFF1F5F9) : Colors.white,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Back button
-              Row(
-                children: [
-                  Material(
-                    color: const Color(0xFFF8FAFC),
-                    shape: const CircleBorder(),
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () {
-                        if (Navigator.of(context).canPop()) {
-                          Navigator.of(context).pop();
-                        } else {
-                          Navigator.of(context)
-                              .pushReplacementNamed(AppRoutes.welcome);
-                        }
-                      },
-                      child: Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: const Icon(
-                          Icons.arrow_back_ios_new_rounded,
-                          size: 16,
-                          color: Color(0xFF0F172A),
+          child: ResponsiveFormContainer(
+            maxWidth: 520.0,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Back button
+                Row(
+                  children: [
+                    Material(
+                      color: const Color(0xFFF8FAFC),
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () {
+                          if (Navigator.of(context).canPop()) {
+                            Navigator.of(context).pop();
+                          } else {
+                            Navigator.of(context)
+                                .pushReplacementNamed(AppRoutes.welcome);
+                          }
+                        },
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: const Icon(
+                            Icons.arrow_back_ios_new_rounded,
+                            size: 16,
+                            color: Color(0xFF0F172A),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
+                  ],
+                ),
+                const SizedBox(height: 12),
 
-              // Brand logo
-              Center(
-                child: Image.asset(
-                  AppAssets.panchayatLogo,
-                  height: 72,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => Image.asset(
-                    AppAssets.panchayatLogoOriginal,
+                // Brand logo
+                Center(
+                  child: Image.asset(
+                    AppAssets.panchayatLogo,
                     height: 72,
                     fit: BoxFit.contain,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-
-              const Text(
-                'Create your account',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF0F172A),
-                  letterSpacing: -0.5,
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Join Panchayat Post and create beautiful\nposts for your community.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: Color(0xFF64748B),
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              if (_isLoadingSchema)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 48.0),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (_schemaError != null || _schema == null)
-                _buildSchemaErrorCard()
-              else
-                _buildDynamicForm(_schema!),
-
-              const SizedBox(height: 22),
-
-              // Login Link
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Text(
-                    'Already have an account? ',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: Color(0xFF64748B),
+                    errorBuilder: (_, _, _) => Image.asset(
+                      AppAssets.panchayatLogoOriginal,
+                      height: 72,
+                      fit: BoxFit.contain,
                     ),
                   ),
-                  GestureDetector(
-                    onTap: _navigateToLogin,
-                    child: const Text(
-                      'Log in',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF0056D2),
+                ),
+                const SizedBox(height: 18),
+
+                const Text(
+                  'Create your account',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF0F172A),
+                    letterSpacing: -0.5,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Join Panchayat Post and create beautiful\nposts for your community.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: Color(0xFF64748B),
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 24),
+
+                if (_isLoadingSchema)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 48.0),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (_schemaError != null || _schema == null)
+                  _buildSchemaErrorCard()
+                else
+                  _buildDynamicForm(_schema!),
+
+                const SizedBox(height: 22),
+
+                // Login Link
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text(
+                      'Already have an account? ',
+                      style: TextStyle(fontSize: 14, color: Color(0xFF64748B)),
+                    ),
+                    GestureDetector(
+                      onTap: _navigateToLogin,
+                      child: const Text(
+                        'Log in',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF0056D2),
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-            ],
+                  ],
+                ),
+                const SizedBox(height: 20),
+              ],
+            ),
           ),
         ),
       ),
@@ -648,6 +738,82 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
 
   Widget _buildCategorySelector(UserFormCategoryField catField) {
     final err = _fieldErrors[catField.key];
+
+    if (catField.allowMultiple) {
+      // Multi-select chips for categories/parties
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildFieldLabel(
+            icon: Icons.category_rounded,
+            label: catField.required ? '${catField.label} *' : catField.label,
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: err != null
+                    ? const Color(0xFFDC2626)
+                    : const Color(0xFFE2E8F0),
+              ),
+            ),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: catField.options.map((opt) {
+                final isSelected = _selectedCategoryKeys.contains(opt.key);
+                return FilterChip(
+                  label: Text(opt.label, style: const TextStyle(fontSize: 13)),
+                  selected: isSelected,
+                  onSelected: (val) {
+                    setState(() {
+                      if (val) {
+                        _selectedCategoryKeys.add(opt.key);
+                        _selectedCategoryKey = opt.key;
+                      } else {
+                        _selectedCategoryKeys.remove(opt.key);
+                        _selectedCategoryKey = _selectedCategoryKeys.isNotEmpty
+                            ? _selectedCategoryKeys.first
+                            : null;
+                      }
+                    });
+                  },
+                  selectedColor: const Color(0xFF0056D2)
+                      .withValues(alpha: 0.15),
+                  checkmarkColor: const Color(0xFF0056D2),
+                  labelStyle: TextStyle(
+                    color: isSelected
+                        ? const Color(0xFF0056D2)
+                        : const Color(0xFF475569),
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                  side: BorderSide(
+                    color: isSelected
+                        ? const Color(0xFF0056D2)
+                        : const Color(0xFFCBD5E1),
+                  ),
+                  backgroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          if (err != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              err,
+              style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12),
+            ),
+          ],
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -691,23 +857,29 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
         TextFormField(
           controller: _confirmPinController,
           obscureText: _obscureConfirmPin,
-          maxLength: 100,
-          decoration: _buildInputDecoration(
-            hintText: 'Re-enter your PIN',
-            prefixIcon: Icons.lock_outline_rounded,
-          ).copyWith(
-            counterText: '',
-            suffixIcon: IconButton(
-              icon: Icon(
-                _obscureConfirmPin
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-                color: const Color(0xFF64748B),
+          keyboardType: TextInputType.number,
+          maxLength: 4,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(4),
+          ],
+          decoration:
+              _buildInputDecoration(
+                hintText: 'Re-enter your PIN',
+                prefixIcon: Icons.lock_outline_rounded,
+              ).copyWith(
+                counterText: '',
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscureConfirmPin
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    color: const Color(0xFF64748B),
+                  ),
+                  onPressed: () =>
+                      setState(() => _obscureConfirmPin = !_obscureConfirmPin),
+                ),
               ),
-              onPressed: () =>
-                  setState(() => _obscureConfirmPin = !_obscureConfirmPin),
-            ),
-          ),
           validator: (val) {
             if (val == null || val.isEmpty) {
               return 'Please confirm your PIN';
@@ -725,6 +897,12 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   Widget _buildFieldWidget(UserFormFieldDef field) {
     if (field.type == 'image') {
       return _buildImageField(field);
+    }
+    if (field.type == 'multi_select') {
+      return _buildMultiSelectField(field);
+    }
+    if (field.type == 'select') {
+      return _buildSelectField(field);
     }
 
     final isPin = field.type == 'pin' || field.key == 'pin';
@@ -758,7 +936,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
         prefixIcon = Icons.link_rounded;
         break;
       case 'pin':
-        keyboardType = TextInputType.visiblePassword;
+        keyboardType = TextInputType.number;
         prefixIcon = Icons.lock_outline_rounded;
         break;
       default:
@@ -783,27 +961,34 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
           obscureText: isPin ? _obscurePin : false,
           keyboardType: keyboardType,
           maxLines: isPin ? 1 : maxLines,
-          maxLength: isPin ? 100 : null,
-          decoration: _buildInputDecoration(
-            hintText: field.placeholder?.isNotEmpty == true
-                ? field.placeholder!
-                : 'Enter ${field.label}',
-            prefixIcon: prefixIcon,
-          ).copyWith(
-            counterText: '',
-            suffixIcon: isPin
-                ? IconButton(
-                    icon: Icon(
-                      _obscurePin
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                      color: const Color(0xFF64748B),
-                    ),
-                    onPressed: () =>
-                        setState(() => _obscurePin = !_obscurePin),
-                  )
-                : null,
-          ),
+          maxLength: isPin ? 4 : null,
+          inputFormatters: isPin
+              ? [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(4),
+                ]
+              : null,
+          decoration:
+              _buildInputDecoration(
+                hintText: field.placeholder?.isNotEmpty == true
+                    ? field.placeholder!
+                    : 'Enter ${field.label}',
+                prefixIcon: prefixIcon,
+              ).copyWith(
+                counterText: '',
+                suffixIcon: isPin
+                    ? IconButton(
+                        icon: Icon(
+                          _obscurePin
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                          color: const Color(0xFF64748B),
+                        ),
+                        onPressed: () =>
+                            setState(() => _obscurePin = !_obscurePin),
+                      )
+                    : null,
+              ),
           validator: (value) {
             final raw = value ?? '';
             final trimmed = raw.trim();
@@ -812,10 +997,11 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
             }
             if (trimmed.isEmpty) return null;
 
-            if (isPin && (raw.isEmpty || raw.length > 100)) {
-              return 'PIN must be 1 to 100 characters';
+            if (isPin && (raw.isEmpty || raw.length > 4)) {
+              return 'PIN must be 1 to 4 digits';
             }
-            if (field.key == 'mobile' && !RegExp(r'^\d{10}$').hasMatch(trimmed)) {
+            if (field.key == 'mobile' &&
+                !RegExp(r'^\d{10}$').hasMatch(trimmed)) {
               return 'Enter a valid 10-digit mobile number';
             }
             if (field.type == 'email' &&
@@ -829,6 +1015,131 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                 !(trimmed.startsWith('http://') ||
                     trimmed.startsWith('https://'))) {
               return 'Enter a valid URL starting with http:// or https://';
+            }
+            return null;
+          },
+        ),
+      ],
+    );
+  }
+
+  /// Renders a multi-select field as a wrap of FilterChip widgets.
+  Widget _buildMultiSelectField(UserFormFieldDef field) {
+    final selected = _multiSelectValues.putIfAbsent(field.key, () => {});
+    final otherCtrl = _otherControllers.putIfAbsent(
+      field.key,
+      () => TextEditingController(),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildFieldLabel(
+          icon: Icons.checklist_rounded,
+          label: field.required ? '${field.label} *' : field.label,
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final opt in field.options)
+                FilterChip(
+                  label: Text(opt, style: const TextStyle(fontSize: 13)),
+                  selected: selected.contains(opt),
+                  onSelected: (val) {
+                    setState(() {
+                      if (val) {
+                        selected.add(opt);
+                      } else {
+                        selected.remove(opt);
+                      }
+                    });
+                  },
+                  selectedColor: const Color(0xFF0056D2)
+                      .withValues(alpha: 0.15),
+                  checkmarkColor: const Color(0xFF0056D2),
+                  labelStyle: TextStyle(
+                    color: selected.contains(opt)
+                        ? const Color(0xFF0056D2)
+                        : const Color(0xFF475569),
+                    fontWeight: selected.contains(opt)
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                  ),
+                  side: BorderSide(
+                    color: selected.contains(opt)
+                        ? const Color(0xFF0056D2)
+                        : const Color(0xFFCBD5E1),
+                  ),
+                  backgroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (field.allowOther) ...[
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: otherCtrl,
+            decoration: _buildInputDecoration(
+              hintText: 'Other (specify)',
+              prefixIcon: Icons.edit_outlined,
+            ),
+          ),
+        ],
+        if (field.required && selected.isEmpty && !field.allowOther) ...[
+          const SizedBox(height: 4),
+          Text(
+            'Please select at least one ${field.label}',
+            style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// Renders a single-select dropdown field.
+  Widget _buildSelectField(UserFormFieldDef field) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildFieldLabel(
+          icon: Icons.arrow_drop_down_circle_outlined,
+          label: field.required ? '${field.label} *' : field.label,
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          initialValue: _controllerFor(field.key).text.isNotEmpty
+              ? _controllerFor(field.key).text
+              : null,
+          decoration: _buildInputDecoration(
+            hintText: field.placeholder?.isNotEmpty == true
+                ? field.placeholder!
+                : 'Select ${field.label}',
+            prefixIcon: Icons.list_rounded,
+          ),
+          items: field.options
+              .map(
+                (opt) => DropdownMenuItem<String>(value: opt, child: Text(opt)),
+              )
+              .toList(),
+          onChanged: (val) {
+            setState(() {
+              _controllerFor(field.key).text = val ?? '';
+            });
+          },
+          validator: (val) {
+            if (field.required && (val == null || val.isEmpty)) {
+              return 'Please select ${field.label}';
             }
             return null;
           },

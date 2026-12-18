@@ -53,6 +53,7 @@ class AppStrings {
     required this.loginUsernameLabel,
     required this.loginUsernameHint,
     required this.loginUsernameRequiredError,
+    required this.loginMobileInvalidError,
     required this.loginPasswordLabel,
     required this.loginPasswordHint,
     required this.loginPasswordRequiredError,
@@ -594,6 +595,7 @@ class AppStrings {
   final String loginUsernameLabel;
   final String loginUsernameHint;
   final String loginUsernameRequiredError;
+  final String loginMobileInvalidError;
   final String loginPasswordLabel;
   final String loginPasswordHint;
   final String loginPasswordRequiredError;
@@ -1144,9 +1146,10 @@ class AppStrings {
       // Screen 04
       loginHeading: 'ફરીથી આપનું સ્વાગત છે!',
       loginSubheading: 'તમારા Panchayat Post એકાઉન્ટમાં લોગિન કરો\nઅને તમારી પોસ્ટ બનાવવાનું ચાલુ રાખો.',
-      loginUsernameLabel: 'યુઝરનેમ',
-      loginUsernameHint: 'તમારું યુઝરનેમ લખો',
-      loginUsernameRequiredError: 'કૃપા કરીને તમારું યુઝરનેમ લખો',
+      loginUsernameLabel: 'મોબાઇલ નંબર',
+      loginUsernameHint: 'તમારો 10 અંકનો મોબાઇલ નંબર લખો',
+      loginUsernameRequiredError: 'કૃપા કરીને તમારો મોબાઇલ નંબર લખો',
+      loginMobileInvalidError: 'કૃપા કરીને 10 અંકનો માન્ય મોબાઇલ નંબર દાખલ કરો',
       loginPasswordLabel: 'પાસવર્ડ',
       loginPasswordHint: 'તમારો પાસવર્ડ લખો',
       loginPasswordRequiredError: 'કૃપા કરીને તમારો પાસવર્ડ લખો',
@@ -1158,7 +1161,7 @@ class AppStrings {
       noAccountPrompt: 'નવું એકાઉન્ટ નથી?',
       createAccountAction: 'એકાઉન્ટ બનાવો',
       loginSuccessMessage: 'સફળતાપૂર્વક લોગિન થયું!',
-      accountNotFoundError: 'આ યુઝરનેમ વાળું એકાઉન્ટ મળ્યું નથી.',
+      accountNotFoundError: 'આ મોબાઇલ નંબર વાળું એકાઉન્ટ મળ્યું નથી.',
       invalidPasswordError: 'ખોટો પાસવર્ડ દાખલ કર્યો છે.',
       // Screen 05
       forgotPasswordHeading: 'પાસવર્ડ ભૂલી ગયા?',
@@ -1681,9 +1684,10 @@ class AppStrings {
       // Screen 04
       loginHeading: 'वापस स्वागत है!',
       loginSubheading: 'अपने Panchayat Post खाते में लॉगिन करें\nऔर अपनी पोस्ट बनाना जारी रखें।',
-      loginUsernameLabel: 'यूज़रनेम',
-      loginUsernameHint: 'अपना यूज़रनेम लिखें',
-      loginUsernameRequiredError: 'कृपया अपना यूज़रनेम लिखें',
+      loginUsernameLabel: 'मोबाइल नंबर',
+      loginUsernameHint: 'अपना 10 अंकों का मोबाइल नंबर लिखें',
+      loginUsernameRequiredError: 'कृपया अपना मोबाइल नंबर लिखें',
+      loginMobileInvalidError: 'कृपया 10 अंकों का मान्य मोबाइल नंबर दर्ज करें',
       loginPasswordLabel: 'पासवर्ड',
       loginPasswordHint: 'अपना पासवर्ड लिखें',
       loginPasswordRequiredError: 'कृपया अपना पासवर्ड लिखें',
@@ -1695,7 +1699,7 @@ class AppStrings {
       noAccountPrompt: 'नया खाता नहीं है?',
       createAccountAction: 'खाता बनाएं',
       loginSuccessMessage: 'सफलतापूर्वक लॉगिन हो गया!',
-      accountNotFoundError: 'यह यूज़रनेम वाला खाता नहीं मिला।',
+      accountNotFoundError: 'इस मोबाइल नंबर वाला खाता नहीं मिला।',
       invalidPasswordError: 'गलत पासवर्ड दर्ज किया गया है।',
       // Screen 05
       forgotPasswordHeading: 'पासवर्ड भूल गए?',
@@ -2218,9 +2222,10 @@ class AppStrings {
       // Screen 04
       loginHeading: 'Welcome Back!',
       loginSubheading: 'Log in to your Panchayat Post account\nand continue creating your posts.',
-      loginUsernameLabel: 'Username',
-      loginUsernameHint: 'Enter your username',
-      loginUsernameRequiredError: 'Please enter your username',
+      loginUsernameLabel: 'Mobile Number',
+      loginUsernameHint: 'Enter your 10-digit mobile number',
+      loginUsernameRequiredError: 'Please enter your mobile number',
+      loginMobileInvalidError: 'Please enter a valid 10-digit mobile number',
       loginPasswordLabel: 'Password',
       loginPasswordHint: 'Enter your password',
       loginPasswordRequiredError: 'Please enter your password',
@@ -2232,7 +2237,7 @@ class AppStrings {
       noAccountPrompt: "Don't have an account?",
       createAccountAction: 'Create Account',
       loginSuccessMessage: 'Login successful!',
-      accountNotFoundError: 'Account not found with this username.',
+      accountNotFoundError: 'Account not found with this mobile number.',
       invalidPasswordError: 'Incorrect password entered.',
       // Screen 05
       forgotPasswordHeading: 'Forgot Password?',
