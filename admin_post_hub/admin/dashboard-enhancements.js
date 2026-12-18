@@ -4149,15 +4149,37 @@
           sample.appendChild(badge);
         }
       } else {
-        const text = document.createElement('span');
         const value = getFirstUserFieldValue(user, region);
-        text.textContent = value === undefined || value === null || value === ''
+        const formatted = value === undefined || value === null || value === ''
           ? 'Not provided'
           : typeof value === 'object'
             ? JSON.stringify(value)
             : String(value);
-        text.style.cssText = 'max-width:100%;max-height:100%;overflow:hidden;';
-        sample.appendChild(text);
+        const isMobileField = /(mobile|phone|contact|whatsapp)/i.test(
+          `${variableName} ${String(region.title || '')}`
+        );
+        if (isMobileField && value !== undefined && value !== null && String(value).trim() !== '') {
+          const wrap = document.createElement('span');
+          wrap.style.cssText = 'display:inline-flex;align-items:center;gap:0.3em;max-width:100%;max-height:100%;overflow:hidden;';
+          const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          icon.setAttribute('viewBox', '0 0 24 24');
+          icon.setAttribute('fill', 'currentColor');
+          icon.style.cssText = 'width:0.95em;height:0.95em;flex:0 0 auto;';
+          const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          path.setAttribute('d', 'M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.61 21 3 13.39 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.58a1 1 0 0 1-.25 1.01l-2.2 2.2z');
+          icon.appendChild(path);
+          const text = document.createElement('span');
+          text.textContent = formatted;
+          text.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+          wrap.appendChild(icon);
+          wrap.appendChild(text);
+          sample.appendChild(wrap);
+        } else {
+          const text = document.createElement('span');
+          text.textContent = formatted;
+          text.style.cssText = 'max-width:100%;max-height:100%;overflow:hidden;';
+          sample.appendChild(text);
+        }
       }
       canvas.appendChild(sample);
     });

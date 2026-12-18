@@ -1163,6 +1163,39 @@ class PosterFrameOverlay extends StatelessWidget {
     );
   }
 
+  Widget _buildPhoneRow(
+    String phone, {
+    required TextStyle style,
+    Color? iconColor,
+    double? iconSize,
+    double gap = 3.0,
+    MainAxisAlignment mainAxisAlignment = MainAxisAlignment.start,
+  }) {
+    final effectiveSize = iconSize ?? ((style.fontSize ?? 11.0) * 0.95);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: mainAxisAlignment,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Icon(
+          Icons.phone_rounded,
+          color: iconColor ?? style.color,
+          size: effectiveSize,
+          shadows: style.shadows,
+        ),
+        SizedBox(width: gap),
+        Flexible(
+          child: Text(
+            phone,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+          ),
+        ),
+      ],
+    );
+  }
+
   // 0. Transparent Background Cutout Leader Frame (Signature Indian Panchayat / Sarpanch Style)
   Widget _buildCutoutLeaderFrame() {
     final frameH = (h * 0.18).clamp(44.0, 95.0);
@@ -1276,8 +1309,9 @@ class PosterFrameOverlay extends StatelessWidget {
                           ),
                         ),
                         if (_phone.isNotEmpty)
-                          Text(
+                          _buildPhoneRow(
                             _phone,
+                            gap: 3.0 * _scale,
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: (frameH * 0.16).clamp(8.0, 11.0),
@@ -1699,16 +1733,16 @@ class PosterFrameOverlay extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                Text(
-                  _phone,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: (frameH * 0.16).clamp(8.0, 11.0),
-                    fontWeight: FontWeight.w600,
+                if (_phone.isNotEmpty)
+                  _buildPhoneRow(
+                    _phone,
+                    gap: 3.0 * _scale,
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: (frameH * 0.16).clamp(8.0, 11.0),
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -1772,14 +1806,16 @@ class PosterFrameOverlay extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  Text(
-                    _phone,
-                    style: TextStyle(
-                      color: const Color(0xFFFEF08A),
-                      fontSize: (frameH * 0.16).clamp(8.0, 11.0),
-                      fontWeight: FontWeight.w700,
+                  if (_phone.isNotEmpty)
+                    _buildPhoneRow(
+                      _phone,
+                      gap: 3.0 * _scale,
+                      style: TextStyle(
+                        color: const Color(0xFFFEF08A),
+                        fontSize: (frameH * 0.16).clamp(8.0, 11.0),
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -1849,14 +1885,16 @@ class PosterFrameOverlay extends StatelessWidget {
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                Text(
-                  _phone,
-                  style: TextStyle(
-                    color: const Color(0xFF38BDF8),
-                    fontSize: (frameH * 0.16).clamp(8.0, 11.0),
-                    fontWeight: FontWeight.w600,
+                if (_phone.isNotEmpty)
+                  _buildPhoneRow(
+                    _phone,
+                    gap: 3.0 * _scale,
+                    style: TextStyle(
+                      color: const Color(0xFF38BDF8),
+                      fontSize: (frameH * 0.16).clamp(8.0, 11.0),
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -2034,7 +2072,7 @@ class PosterFrameOverlay extends StatelessWidget {
               if (_rightPhotoUrl != null && _rightPhotoUrl!.isNotEmpty) ...[
                 SizedBox(width: 8.0 * _scale),
                 _buildCircularPhoto(photoSize, imageUrl: _rightPhotoUrl),
-              ] else
+              ] else if (_phone.isNotEmpty)
                 Container(
                   padding: EdgeInsets.symmetric(
                     horizontal: 7.0 * _scale,
@@ -2048,8 +2086,10 @@ class PosterFrameOverlay extends StatelessWidget {
                       width: 1.0,
                     ),
                   ),
-                  child: Text(
+                  child: _buildPhoneRow(
                     _phone,
+                    iconColor: const Color(0xFFFBBF24),
+                    gap: 3.0 * _scale,
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: (frameH * 0.16).clamp(8.5, 11.0),
@@ -2140,6 +2180,23 @@ class PosterFrameOverlay extends StatelessWidget {
     }
   }
 
+  static bool _isMobileRegion(String vName, String rTitle) {
+    return vName == 'mobile' ||
+        vName == 'number' ||
+        vName == 'phone' ||
+        vName == 'whatsapp' ||
+        vName == 'contact' ||
+        vName.contains('mobile') ||
+        vName.contains('phone') ||
+        vName.contains('whatsapp') ||
+        vName.contains('contact') ||
+        rTitle.contains('mobile') ||
+        rTitle.contains('number') ||
+        rTitle.contains('phone') ||
+        rTitle.contains('whatsapp') ||
+        rTitle.contains('contact');
+  }
+
   /// Resolves the initial string value for a text region from [user] or `defaultText`.
   static String resolveInitialRegionText(
     Map<String, dynamic> region, {
@@ -2223,20 +2280,7 @@ class PosterFrameOverlay extends StatelessWidget {
               : user?.getFrameOrDetailString(const ['district'])) ??
           defaultText;
     }
-    if (vName == 'mobile' ||
-        vName == 'number' ||
-        vName == 'phone' ||
-        vName == 'whatsapp' ||
-        vName == 'contact' ||
-        vName.contains('mobile') ||
-        vName.contains('phone') ||
-        vName.contains('whatsapp') ||
-        vName.contains('contact') ||
-        rTitle.contains('mobile') ||
-        rTitle.contains('number') ||
-        rTitle.contains('phone') ||
-        rTitle.contains('whatsapp') ||
-        rTitle.contains('contact')) {
+    if (_isMobileRegion(vName, rTitle)) {
       final specific = effectiveVar.isNotEmpty
           ? user?.getFrameOrDetailString([
               effectiveVar,
@@ -2704,22 +2748,53 @@ class PosterFrameOverlay extends StatelessWidget {
           );
         }
 
+        final isMobileRegion = _isMobileRegion(vName, rTitle);
+        final trimmedTextValue = textValue.trim();
+        final showMobileIcon = isMobileRegion && trimmedTextValue.isNotEmpty;
+        final shouldScaleDown =
+            (isGreetingTextRegion &&
+                (rawFontSize == null || rawFontSize <= 0)) ||
+            (!isGreetingTextRegion &&
+                (isNameOrDesignationRegion || showMobileIcon));
+
+        Widget contentChild = textChild;
+        if (showMobileIcon) {
+          final rowAlignment = rawAlign == 'center'
+              ? MainAxisAlignment.center
+              : (rawAlign == 'right'
+                    ? MainAxisAlignment.end
+                    : MainAxisAlignment.start);
+          contentChild = Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: rowAlignment,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.phone_rounded,
+                color: fontColor,
+                size: (fontSize * 0.92).clamp(7.0, 48.0),
+                shadows: shadows,
+              ),
+              SizedBox(width: (fontSize * 0.32).clamp(2.5, 8.0)),
+              shouldScaleDown ? textChild : Flexible(child: textChild),
+            ],
+          );
+        }
+
         final textPolygonPoints = _parsePolygonPercentPoints(
           map,
           props,
           imgW: imgW,
           imgH: imgH,
         );
-        final alignedText = Align(alignment: boxAlign, child: textChild);
-        final shouldScaleDown =
-            (isGreetingTextRegion &&
-                (rawFontSize == null || rawFontSize <= 0)) ||
-            (!isGreetingTextRegion && isNameOrDesignationRegion);
+        final alignedText = Align(alignment: boxAlign, child: contentChild);
         final fittedText = shouldScaleDown
             ? FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: boxAlign,
-                child: SizedBox(width: rw, child: alignedText),
+                child: showMobileIcon
+                    ? contentChild
+                    : SizedBox(width: rw, child: alignedText),
               )
             : alignedText;
         final textRegionChild =
