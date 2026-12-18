@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'package:video_player/video_player.dart';
 import 'package:panchayat_post/core/constants/app_colors.dart';
 import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
@@ -1176,36 +1179,9 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                 Container(
                   color: const Color(0xFFF8FAFC),
                   child: item.isVideo
-                      ? Container(
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                          ),
-                          child: const Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.play_circle_fill_rounded,
-                                  color: Colors.white,
-                                  size: 44.0,
-                                ),
-                                SizedBox(height: 6.0),
-                                Text(
-                                  'VIDEO',
-                                  style: TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 1.0,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                      ? _AutoPlayVideoThumbnail(
+                          videoUrl: item.imageAsset,
+                          iconSize: 44.0,
                         )
                       : _buildAdminImage(
                           item.imageAsset,
@@ -1434,37 +1410,13 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(9.0),
                     child: (isVideo || isVideoMediaUrl(imageUrl))
-                        ? Container(
+                        ? SizedBox(
                             width: innerImageWidth,
                             height: innerImageHeight,
-                            decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                            ),
-                            child: const Center(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.play_circle_fill_rounded,
-                                    color: Colors.white,
-                                    size: 26.0,
-                                  ),
-                                  SizedBox(height: 2.0),
-                                  Text(
-                                    'VIDEO',
-                                    style: TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 8.5,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 0.8,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            child: _AutoPlayVideoThumbnail(
+                              videoUrl: imageUrl,
+                              iconSize: 24.0,
+                              compact: true,
                             ),
                           )
                         : _buildAdminImage(
@@ -1631,42 +1583,9 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                                       children: [
                                         (item.isVideo ||
                                                 isVideoMediaUrl(item.imageUrl))
-                                            ? Container(
-                                                decoration: const BoxDecoration(
-                                                  gradient: LinearGradient(
-                                                    colors: [
-                                                      Color(0xFF1E293B),
-                                                      Color(0xFF0F172A),
-                                                    ],
-                                                    begin: Alignment.topLeft,
-                                                    end: Alignment.bottomRight,
-                                                  ),
-                                                ),
-                                                child: const Center(
-                                                  child: Column(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      Icon(
-                                                        Icons
-                                                            .play_circle_fill_rounded,
-                                                        color: Colors.white,
-                                                        size: 44.0,
-                                                      ),
-                                                      SizedBox(height: 6.0),
-                                                      Text(
-                                                        'VIDEO',
-                                                        style: TextStyle(
-                                                          color: Colors.white70,
-                                                          fontSize: 10.5,
-                                                          fontWeight:
-                                                              FontWeight.w800,
-                                                          letterSpacing: 1.0,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
+                                            ? _AutoPlayVideoThumbnail(
+                                                videoUrl: item.imageUrl,
+                                                iconSize: 40.0,
                                               )
                                             : _buildAdminImage(
                                                 item.imageUrl,
@@ -2969,6 +2888,166 @@ class _BuyFramesSheetState extends State<_BuyFramesSheet> {
                     ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Muted, looping inline video thumbnail for Home screen preview tiles.
+class _AutoPlayVideoThumbnail extends StatefulWidget {
+  const _AutoPlayVideoThumbnail({
+    required this.videoUrl,
+    this.iconSize = 28.0,
+    this.compact = false,
+  });
+
+  final String videoUrl;
+  final double iconSize;
+  final bool compact;
+
+  @override
+  State<_AutoPlayVideoThumbnail> createState() =>
+      _AutoPlayVideoThumbnailState();
+}
+
+class _AutoPlayVideoThumbnailState extends State<_AutoPlayVideoThumbnail> {
+  VideoPlayerController? _controller;
+  bool _initialized = false;
+
+  bool get _isTestEnv =>
+      !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_isTestEnv) {
+      _initPlayer();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _AutoPlayVideoThumbnail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.videoUrl != widget.videoUrl) {
+      _disposeController();
+      if (!_isTestEnv) {
+        _initPlayer();
+      }
+    }
+  }
+
+  Future<void> _initPlayer() async {
+    try {
+      final resolved = AppConfigService.instance.resolveMediaUrl(
+        widget.videoUrl,
+      );
+      if (resolved.isEmpty) return;
+      final uri = Uri.tryParse(Uri.encodeFull(resolved));
+      if (uri == null) return;
+
+      var ctrl = VideoPlayerController.networkUrl(uri);
+      try {
+        await ctrl.initialize();
+      } catch (_) {
+        await ctrl.dispose();
+        if (kIsWeb) return;
+        final resp = await http.get(uri).timeout(const Duration(seconds: 20));
+        final contentType =
+            (resp.headers['content-type'] ?? '').toLowerCase();
+        if (resp.statusCode != 200 ||
+            resp.bodyBytes.isEmpty ||
+            contentType.contains('text/html')) {
+          return;
+        }
+        final tempDir = await getTemporaryDirectory();
+        final file = File(
+          '${tempDir.path}/thumb_vid_${resolved.hashCode.abs()}.mp4',
+        );
+        await file.writeAsBytes(resp.bodyBytes, flush: true);
+        ctrl = VideoPlayerController.file(file);
+        await ctrl.initialize();
+      }
+
+      if (!mounted) {
+        await ctrl.dispose();
+        return;
+      }
+      await ctrl.setVolume(0.0);
+      await ctrl.setLooping(true);
+      await ctrl.play();
+      if (!mounted) {
+        await ctrl.dispose();
+        return;
+      }
+      setState(() {
+        _controller = ctrl;
+        _initialized = true;
+      });
+    } catch (_) {}
+  }
+
+  void _disposeController() {
+    final old = _controller;
+    _controller = null;
+    _initialized = false;
+    old?.dispose();
+  }
+
+  @override
+  void dispose() {
+    _disposeController();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ctrl = _controller;
+    if (_initialized && ctrl != null && ctrl.value.isInitialized) {
+      final size = ctrl.value.size;
+      final w = size.width > 0 ? size.width : 300.0;
+      final h = size.height > 0 ? size.height : 400.0;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          FittedBox(
+            fit: BoxFit.cover,
+            clipBehavior: Clip.hardEdge,
+            child: SizedBox(width: w, height: h, child: VideoPlayer(ctrl)),
+          ),
+          Positioned(
+            right: widget.compact ? 3 : 6,
+            bottom: widget.compact ? 3 : 6,
+            child: Container(
+              padding: const EdgeInsets.all(2.5),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.55),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.play_arrow_rounded,
+                color: Colors.white,
+                size: widget.compact ? 11.0 : 14.0,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Center(
+        child: Icon(
+          Icons.play_circle_fill_rounded,
+          color: Colors.white,
+          size: widget.iconSize,
         ),
       ),
     );
