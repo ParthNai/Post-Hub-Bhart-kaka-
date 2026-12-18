@@ -249,11 +249,18 @@ class _ProfileScreenState extends State<ProfileScreen>
         selectedIndex: -1,
         activeRouteName: AppRoutes.profile,
         uniqueId: _currentUser?.uniqueId,
-        maxContentWidth: 1120.0,
+        maxContentWidth: 1180.0,
+        topBar: isDesktop
+            ? DesktopTopHeaderBar(
+                title: s.profileTitle,
+                subtitle: s.profileSubtitle,
+                uniqueId: _currentUser?.uniqueId,
+              )
+            : null,
         body: SafeArea(
           child: Column(
             children: [
-              _buildHeader(s),
+              if (!isDesktop) _buildHeader(s),
               Expanded(
                 child: _isLoading
                     ? const Center(
@@ -272,12 +279,12 @@ class _ProfileScreenState extends State<ProfileScreen>
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Expanded(
-                                    flex: 4,
+                                    flex: 5,
                                     child: Column(
                                       children: [
                                         _buildProfileOverviewCard(s, locale),
                                         const SizedBox(height: 16.0),
-                                        _buildLogoutButton(s),
+                                        _buildPersonalInfoSection(s),
                                       ],
                                     ),
                                   ),
@@ -286,11 +293,11 @@ class _ProfileScreenState extends State<ProfileScreen>
                                     flex: 6,
                                     child: Column(
                                       children: [
-                                        _buildPersonalInfoSection(s),
-                                        const SizedBox(height: 16.0),
                                         _buildPreferencesSection(s, locale),
                                         const SizedBox(height: 16.0),
                                         _buildAccountSupportSection(s),
+                                        const SizedBox(height: 16.0),
+                                        _buildLogoutButton(s),
                                       ],
                                     ),
                                   ),
@@ -984,12 +991,11 @@ class _ProfileScreenState extends State<ProfileScreen>
     required IconData icon,
     required String content,
   }) {
-    showModalBottomSheet(
+    showAdaptiveModalSheet<void>(
       context: context,
+      isScrollControlled: false,
+      desktopMaxWidth: 500.0,
       backgroundColor: _kSurface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
-      ),
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(24.0),
@@ -1220,11 +1226,11 @@ Future<UserProfile?> _pickCropAndSaveProfilePhoto({
   })?
   removeProfileBackground,
 }) async {
-  final source = await showModalBottomSheet<ImageSource>(
+  final source = await showAdaptiveModalSheet<ImageSource>(
     context: context,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20.0)),
-    ),
+    isScrollControlled: false,
+    desktopMaxWidth: 440.0,
+    backgroundColor: Colors.white,
     builder: (ctx) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 12.0),

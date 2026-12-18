@@ -309,13 +309,12 @@ class _FestivalsScreenState extends State<FestivalsScreen>
   }
 
   void _showBuyFramesSheet(BuildContext context) {
-    showModalBottomSheet(
+    showAdaptiveModalSheet<void>(
       context: context,
       isScrollControlled: true,
+      desktopMaxWidth: 940.0,
+      desktopHeightFactor: 0.86,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
-      ),
       builder: (ctx) => _BuyFramesSheet(currentUser: _currentUser),
     );
   }
@@ -330,24 +329,15 @@ class _FestivalsScreenState extends State<FestivalsScreen>
           .where((f) => f.isUpcoming)
           .toList(),
     );
+    final isDesktop = isDesktopViewport(context);
 
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
-      ),
-      builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.75,
-        maxChildSize: 0.95,
-        minChildSize: 0.5,
-        expand: false,
-        builder: (_, scrollController) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+    Widget buildSheetBody(BuildContext ctx, ScrollController? scrollController) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 18.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!isDesktop) ...[
               Center(
                 child: Container(
                   width: 40,
@@ -359,79 +349,97 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                 ),
               ),
               const SizedBox(height: 14.0),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Expanded(
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.upcoming_rounded,
-                          color: Color(0xFF6D28D9),
-                          size: 22.0,
-                        ),
-                        SizedBox(width: 8.0),
-                        Flexible(
-                          child: Text(
-                            'Upcoming Posts',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 18.0,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.textNavy,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.of(ctx).pop(),
-                  ),
-                ],
-              ),
-              const Divider(),
-              Expanded(
-                child: upcomingFestivals.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'No upcoming posts scheduled.',
-                          style: TextStyle(
-                            fontSize: 14.0,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF64748B),
-                          ),
-                        ),
-                      )
-                    : GridView.builder(
-                        controller: scrollController,
-                        padding: const EdgeInsets.only(top: 8.0, bottom: 16.0),
-                        itemCount: upcomingFestivals.length,
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: responsiveGridColumns(
-                            context,
-                            mobile: 2,
-                            desktop: 3,
-                            wideDesktop: 4,
-                          ),
-                          crossAxisSpacing: 12.0,
-                          mainAxisSpacing: 12.0,
-                          childAspectRatio: 6 / 8,
-                        ),
-                        itemBuilder: (context, index) {
-                          return _buildFestivalGridCard(
-                            strings,
-                            upcomingFestivals[index],
-                          );
-                        },
-                      ),
-              ),
             ],
-          ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Expanded(
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.upcoming_rounded,
+                        color: Color(0xFF6D28D9),
+                        size: 22.0,
+                      ),
+                      SizedBox(width: 8.0),
+                      Flexible(
+                        child: Text(
+                          'Upcoming Posts',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 18.0,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textNavy,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+              ],
+            ),
+            const Divider(),
+            Expanded(
+              child: upcomingFestivals.isEmpty
+                  ? const Center(
+                      child: Text(
+                        'No upcoming posts scheduled.',
+                        style: TextStyle(
+                          fontSize: 14.0,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+                    )
+                  : GridView.builder(
+                      controller: scrollController,
+                      padding: const EdgeInsets.only(top: 8.0, bottom: 16.0),
+                      itemCount: upcomingFestivals.length,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: responsiveGridColumns(
+                          context,
+                          mobile: 2,
+                          desktop: 3,
+                          wideDesktop: 4,
+                        ),
+                        crossAxisSpacing: 12.0,
+                        mainAxisSpacing: 12.0,
+                        childAspectRatio: 6 / 8,
+                      ),
+                      itemBuilder: (context, index) {
+                        return _buildFestivalGridCard(
+                          strings,
+                          upcomingFestivals[index],
+                        );
+                      },
+                    ),
+            ),
+          ],
         ),
-      ),
+      );
+    }
+
+    showAdaptiveModalSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      desktopMaxWidth: 920.0,
+      desktopHeightFactor: 0.85,
+      backgroundColor: Colors.white,
+      builder: (ctx) => isDesktop
+          ? buildSheetBody(ctx, null)
+          : DraggableScrollableSheet(
+              initialChildSize: 0.75,
+              maxChildSize: 0.95,
+              minChildSize: 0.5,
+              expand: false,
+              builder: (_, scrollController) =>
+                  buildSheetBody(ctx, scrollController),
+            ),
     );
   }
 
@@ -457,61 +465,67 @@ class _FestivalsScreenState extends State<FestivalsScreen>
   Widget _buildTopHeader(AppStrings strings) {
     final uniqueId = _currentUser?.uniqueId?.trim() ?? '';
     final hasUniqueId = uniqueId.isNotEmpty;
+    final isDesktop = isDesktopViewport(context);
 
     return Container(
       key: const ValueKey('festivals_top_header'),
-      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
+      padding: EdgeInsets.symmetric(
+        horizontal: isDesktop ? 24.0 : 16.0,
+        vertical: isDesktop ? 14.0 : 10.0,
+      ),
       decoration: const BoxDecoration(
         color: Colors.white,
         border: Border(
-          bottom: BorderSide(color: Color(0xFFF1F5F9), width: 1.0),
+          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
         ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // Panchayat Post Logo (synced from Admin Panel App Icon / Logo)
-          const BrandLogoWidget(width: 32.0, height: 32.0),
-          const SizedBox(width: 6.0),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 72.0),
-            child: const FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Panchayat',
-                    style: TextStyle(
-                      fontSize: 12.0,
-                      fontWeight: FontWeight.w900,
-                      color: AppColors.textNavy,
-                      height: 1.1,
+          if (!isDesktop) ...[
+            // Panchayat Post Logo (synced from Admin Panel App Icon / Logo)
+            const BrandLogoWidget(width: 32.0, height: 32.0),
+            const SizedBox(width: 6.0),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 72.0),
+              child: const FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Panchayat',
+                      style: TextStyle(
+                        fontSize: 12.0,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.textNavy,
+                        height: 1.1,
+                      ),
                     ),
-                  ),
-                  Text(
-                    'Post',
-                    style: TextStyle(
-                      fontSize: 12.0,
-                      fontWeight: FontWeight.w900,
-                      color: AppColors.primaryBlue,
-                      height: 1.1,
+                    Text(
+                      'Post',
+                      style: TextStyle(
+                        fontSize: 12.0,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.primaryBlue,
+                        height: 1.1,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
 
-          // Vertical divider
-          Container(
-            height: 24.0,
-            width: 1.0,
-            color: const Color(0xFFCBD5E1),
-            margin: const EdgeInsets.symmetric(horizontal: 10.0),
-          ),
+            // Vertical divider
+            Container(
+              height: 24.0,
+              width: 1.0,
+              color: const Color(0xFFCBD5E1),
+              margin: const EdgeInsets.symmetric(horizontal: 10.0),
+            ),
+          ],
 
           // Page Title & Subtitle
           Expanded(
@@ -523,8 +537,8 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                   strings.festivalsPageTitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 15.0,
+                  style: TextStyle(
+                    fontSize: isDesktop ? 20.0 : 15.0,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textNavy,
                     height: 1.15,
@@ -534,10 +548,10 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                   strings.festivalsPageSubtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 10.5,
+                  style: TextStyle(
+                    fontSize: isDesktop ? 12.5 : 10.5,
                     fontWeight: FontWeight.w500,
-                    color: Color(0xFF64748B),
+                    color: const Color(0xFF64748B),
                     height: 1.2,
                   ),
                 ),
@@ -548,52 +562,118 @@ class _FestivalsScreenState extends State<FestivalsScreen>
           const SizedBox(width: 10.0),
 
           // Unique ID pill (constrained rather than flex-competing with title)
-          if (hasUniqueId) ...[
+          if (hasUniqueId || isDesktop) ...[
             ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 92.0),
+              constraints: const BoxConstraints(maxWidth: 110.0),
               child: GestureDetector(
                 key: const ValueKey('header_unique_id_pill'),
                 onTap: () {
-                  Clipboard.setData(ClipboardData(text: '#$uniqueId'));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('User ID copied!'),
-                      duration: Duration(seconds: 1),
-                      backgroundColor: Color(0xFF6D28D9),
-                    ),
-                  );
+                  if (hasUniqueId) {
+                    Clipboard.setData(ClipboardData(text: '#$uniqueId'));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('User ID copied!'),
+                        duration: Duration(seconds: 1),
+                        backgroundColor: Color(0xFF6D28D9),
+                      ),
+                    );
+                  }
                 },
                 child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8.0,
-                    vertical: 4.0,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isDesktop ? 12.0 : 8.0,
+                    vertical: isDesktop ? 6.0 : 4.0,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFEDE9FE),
+                    color: isDesktop
+                        ? const Color(0xFFEEF2FF)
+                        : const Color(0xFFEDE9FE),
                     borderRadius: BorderRadius.circular(20.0),
                     border: Border.all(
-                      color: const Color(0xFF6D28D9),
+                      color: isDesktop
+                          ? const Color(0xFFC7D2FE)
+                          : const Color(0xFF6D28D9),
                       width: 1.0,
                     ),
                   ),
                   child: Text(
-                    'ID: #$uniqueId',
+                    hasUniqueId ? 'ID: #$uniqueId' : 'ID: —',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 10.0,
+                    style: TextStyle(
+                      fontSize: isDesktop ? 11.5 : 10.0,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFF6D28D9),
+                      color: isDesktop
+                          ? const Color(0xFF4338CA)
+                          : const Color(0xFF6D28D9),
                     ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 12.0),
+            const SizedBox(width: 10.0),
           ],
 
           // WhatsApp Support (Top-Right)
           _buildHeaderWhatsAppButton(size: 36.0),
+
+          if (isDesktop) ...[
+            const SizedBox(width: 10.0),
+            InkWell(
+              onTap: () => Navigator.of(context).pushNamed(AppRoutes.settings),
+              borderRadius: BorderRadius.circular(20.0),
+              child: Container(
+                width: 36.0,
+                height: 36.0,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: const Icon(
+                  Icons.notifications_none_rounded,
+                  size: 19.0,
+                  color: AppColors.textNavy,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8.0),
+            InkWell(
+              onTap: () => Navigator.of(context).pushNamed(AppRoutes.profile),
+              borderRadius: BorderRadius.circular(22.0),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6.0,
+                  vertical: 4.0,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(22.0),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircleAvatar(
+                      radius: 14.0,
+                      backgroundColor: Color(0xFFE0E7FF),
+                      child: Icon(
+                        Icons.person_rounded,
+                        size: 17.0,
+                        color: Color(0xFF4F46E5),
+                      ),
+                    ),
+                    SizedBox(width: 2.0),
+                    Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 16.0,
+                      color: Color(0xFF64748B),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -642,63 +722,20 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                           ? const ClampingScrollPhysics()
                           : const BouncingScrollPhysics(),
                     ),
-                    padding: const EdgeInsets.only(bottom: 12.0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // A. Admin Hero Banner Section (hidden if no hero uploaded)
-                        _buildHeroSection(),
-
-                        // 4 Working Quick Options (Plain Page, Text, Studio, My Designs)
-                        _buildQuickActionOptions(context),
-                        const SizedBox(height: 14.0),
-
-                        // Credits & Plan Strip
-                        const Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 16.0,
-                            vertical: 4.0,
-                          ),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: AccountPlanChip(compact: false),
-                          ),
-                        ),
-
-                        if (_exploreBlocked ||
-                            (SubscriptionService
-                                    .instance
-                                    .currentStatus
-                                    ?.isExhaustedOrBlocked ??
-                                false)) ...[
-                          CreditsExhaustedPaywall(
-                            onRefresh: _loadAdminFestivals,
-                          ),
-                        ] else ...[
-                          // E. Upcoming Festivals Section (2-Column Grid)
-                          _buildUpcomingFestivalsGridSection(
+                    padding: const EdgeInsets.only(bottom: 16.0),
+                    child: MediaQuery.sizeOf(context).width >= 1060.0
+                        ? _buildDesktopDashboardBody(
+                            context,
                             strings,
+                            query,
+                            displayedFestivals,
+                          )
+                        : _buildFeedMainColumn(
+                            context,
+                            strings,
+                            query,
                             displayedFestivals,
                           ),
-                          const SizedBox(height: 16.0),
-
-                          // F. Home Greetings & Category Subcategory Sections
-                          // Render Greetings immediately after Today's Post whenever
-                          // non-empty or showHomeGreetingsFirst == true.
-                          if (query.isEmpty) ...[
-                            if (_homeGreetings.isNotEmpty ||
-                                _showHomeGreetingsFirst) ...[
-                              _buildHomeGreetingSections(context),
-                              _buildSubcategorySections(context),
-                            ] else ...[
-                              _buildSubcategorySections(context),
-                              _buildHomeGreetingSections(context),
-                            ],
-                            const SizedBox(height: 12.0),
-                          ],
-                        ],
-                      ],
-                    ),
                   ),
                 ),
               ),
@@ -713,9 +750,364 @@ class _FestivalsScreenState extends State<FestivalsScreen>
     );
   }
 
+  Widget _buildDesktopDashboardBody(
+    BuildContext context,
+    AppStrings strings,
+    String query,
+    List<FestivalItem> displayedFestivals,
+  ) {
+    final allUpcoming = FestivalService.sortNearestComingFirst(
+      _festivalService.getUpcomingFestivals(),
+    );
+    final upcomingItems = allUpcoming.where((f) => f.isUpcoming).toList();
+    final trendingSource = displayedFestivals.isNotEmpty
+        ? displayedFestivals
+        : allUpcoming;
+    final trendingItems = trendingSource.take(4).toList();
+    final nextEvent = upcomingItems.isNotEmpty ? upcomingItems.first : null;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16.0, 12.0, 20.0, 16.0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: _buildFeedMainColumn(
+              context,
+              strings,
+              query,
+              displayedFestivals,
+            ),
+          ),
+          const SizedBox(width: 18.0),
+          SizedBox(
+            width: 268.0,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Trending 2x2 Card
+                Container(
+                  padding: const EdgeInsets.all(14.0),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18.0),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 3.5,
+                            height: 16.0,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF4F46E5),
+                              borderRadius: BorderRadius.circular(2.0),
+                            ),
+                          ),
+                          const SizedBox(width: 8.0),
+                          const Expanded(
+                            child: Text(
+                              'Trending',
+                              style: TextStyle(
+                                fontSize: 15.0,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.textNavy,
+                              ),
+                            ),
+                          ),
+                          InkWell(
+                            onTap: () => _showUpcomingPostsSheet(context),
+                            child: const Text(
+                              'View More →',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF4F46E5),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12.0),
+                      if (trendingItems.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 20.0),
+                          child: Center(
+                            child: Text(
+                              'Trending posters appear here',
+                              style: TextStyle(
+                                fontSize: 12.0,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: trendingItems.length,
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                crossAxisSpacing: 10.0,
+                                mainAxisSpacing: 10.0,
+                                childAspectRatio: 0.78,
+                              ),
+                          itemBuilder: (_, idx) {
+                            final item = trendingItems[idx];
+                            return _buildFestivalGridCard(strings, item);
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16.0),
+
+                // Upcoming Next Event Card
+                Container(
+                  padding: const EdgeInsets.all(14.0),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18.0),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(
+                            Icons.calendar_month_rounded,
+                            size: 18.0,
+                            color: Color(0xFF4F46E5),
+                          ),
+                          SizedBox(width: 8.0),
+                          Text(
+                            'Upcoming',
+                            style: TextStyle(
+                              fontSize: 15.0,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textNavy,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10.0),
+                      InkWell(
+                        onTap: () => _showUpcomingPostsSheet(context),
+                        borderRadius: BorderRadius.circular(14.0),
+                        child: Container(
+                          padding: const EdgeInsets.all(12.0),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFF5F3FF), Color(0xFFEEF2FF)],
+                            ),
+                            borderRadius: BorderRadius.circular(14.0),
+                            border: Border.all(color: const Color(0xFFDDD6FE)),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 38.0,
+                                height: 38.0,
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(10.0),
+                                ),
+                                child: const Icon(
+                                  Icons.event_available_rounded,
+                                  size: 20.0,
+                                  color: Color(0xFF6D28D9),
+                                ),
+                              ),
+                              const SizedBox(width: 10.0),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Next Event',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF6D28D9),
+                                      ),
+                                    ),
+                                    Text(
+                                      nextEvent?.name ?? 'View Calendar',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 13.0,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.textNavy,
+                                      ),
+                                    ),
+                                    if (nextEvent != null &&
+                                        nextEvent.dateDisplay.isNotEmpty)
+                                      Text(
+                                        nextEvent.dateDisplay,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 11.0,
+                                          color: Color(0xFF64748B),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 16.0,
+                                color: Color(0xFF6D28D9),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFeedMainColumn(
+    BuildContext context,
+    AppStrings strings,
+    String query,
+    List<FestivalItem> displayedFestivals,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // A. Admin Hero Banner Section (hidden if no hero uploaded)
+        _buildHeroSection(),
+
+        // 4 Working Quick Options (Plain Page, Text, Studio, My Designs)
+        _buildQuickActionOptions(context),
+        const SizedBox(height: 14.0),
+
+        // Credits & Plan Strip
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: AccountPlanChip(compact: false),
+          ),
+        ),
+
+        if (_exploreBlocked ||
+            (SubscriptionService
+                    .instance
+                    .currentStatus
+                    ?.isExhaustedOrBlocked ??
+                false)) ...[
+          CreditsExhaustedPaywall(onRefresh: _loadAdminFestivals),
+        ] else ...[
+          // E. Upcoming Festivals Section
+          _buildUpcomingFestivalsGridSection(strings, displayedFestivals),
+          const SizedBox(height: 16.0),
+
+          // F. Home Greetings & Category Subcategory Sections
+          if (query.isEmpty) ...[
+            if (_homeGreetings.isNotEmpty || _showHomeGreetingsFirst) ...[
+              _buildHomeGreetingSections(context),
+              _buildSubcategorySections(context),
+            ] else ...[
+              _buildSubcategorySections(context),
+              _buildHomeGreetingSections(context),
+            ],
+            const SizedBox(height: 12.0),
+          ],
+        ],
+      ],
+    );
+  }
+
   // --- UI Section Builders ---
 
   Widget _buildQuickActionOptions(BuildContext context) {
+    final isDesktop = isDesktopViewport(context);
+    if (isDesktop) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20.0),
+        child: Row(
+          children: [
+            Expanded(
+              child: _buildDesktopQuickActionCard(
+                label: 'Text + Frame',
+                subtitle: 'Custom announcement',
+                preview: _buildQuickActionMiniPreview('text'),
+                onTap: () =>
+                    Navigator.of(context).pushNamed(AppRoutes.plainPoster),
+              ),
+            ),
+            const SizedBox(width: 12.0),
+            Expanded(
+              child: _buildDesktopQuickActionCard(
+                label: 'Image + Frame',
+                subtitle: 'Photo poster studio',
+                preview: _buildQuickActionMiniPreview('image'),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const PlainPosterScreen(imageMode: true),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12.0),
+            Expanded(
+              child: _buildDesktopQuickActionCard(
+                label: 'Greetings',
+                subtitle: 'Daily wishes & quotes',
+                preview: _buildQuickActionMiniPreview('greetings'),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const GreetingsScreen(),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12.0),
+            Expanded(
+              child: _buildDesktopQuickActionCard(
+                label: 'Website',
+                subtitle: 'Visit web portal',
+                preview: _buildQuickActionMiniPreview('website'),
+                onTap: () async {
+                  final uri = Uri.parse(kClientWebsiteUrl);
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16.0),
       child: Row(
@@ -764,6 +1156,104 @@ class _FestivalsScreenState extends State<FestivalsScreen>
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildDesktopQuickActionCard({
+    required String label,
+    required String subtitle,
+    required Widget preview,
+    required VoidCallback onTap,
+  }) {
+    final Color bottomStripe = switch (label) {
+      'Text + Frame' => const Color(0xFF2563EB),
+      'Image + Frame' => const Color(0xFF7C3AED),
+      'Greetings' => const Color(0xFFF59E0B),
+      _ => const Color(0xFF10B981),
+    };
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16.0),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16.0),
+          child: Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16.0),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10.0, 12.0, 10.0, 10.0),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 48.0,
+                        height: 48.0,
+                        padding: const EdgeInsets.all(2.0),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [bottomStripe, const Color(0xFF60A5FA)],
+                          ),
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.all(2.0),
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white,
+                          ),
+                          child: ClipOval(child: preview),
+                        ),
+                      ),
+                      const SizedBox(height: 8.0),
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 13.0,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                      const SizedBox(height: 2.0),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(height: 3.0, color: bottomStripe),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1099,6 +1589,24 @@ class _FestivalsScreenState extends State<FestivalsScreen>
               },
             ),
           )
+        else if (isDesktopViewport(context))
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20.0),
+            child: Wrap(
+              spacing: 18.0,
+              runSpacing: 14.0,
+              children: [
+                for (final item in festivals)
+                  _buildPosterCircleTile(
+                    imageUrl: item.imageAsset,
+                    label: item.name,
+                    circleSize: 92.0,
+                    tileWidth: 100.0,
+                    onTap: () => _openFestivalItem(item),
+                  ),
+              ],
+            ),
+          )
         else
           // Today's Posts: Small Rounded Circles with Name Only
           SizedBox(
@@ -1287,7 +1795,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
   }) {
     final hasLabel = label != null && label.trim().isNotEmpty;
     final resolvedTileWidth = hasLabel ? tileWidth : circleSize;
-    final innerImageSize = (circleSize - 9.0).clamp(40.0, 63.0);
+    final innerImageSize = (circleSize - 9.0).clamp(40.0, 140.0);
 
     return InkWell(
       borderRadius: BorderRadius.circular(14.0),
@@ -1377,8 +1885,8 @@ class _FestivalsScreenState extends State<FestivalsScreen>
     final hasLabel = label != null && label.trim().isNotEmpty;
     final resolvedTileWidth = hasLabel ? tileWidth : tileSize;
     final resolvedTileHeight = tileHeight ?? (tileSize * 1.25);
-    final innerImageWidth = (tileSize - 6.0).clamp(40.0, 68.0);
-    final innerImageHeight = (resolvedTileHeight - 6.0).clamp(50.0, 88.0);
+    final innerImageWidth = (tileSize - 6.0).clamp(40.0, 220.0);
+    final innerImageHeight = (resolvedTileHeight - 6.0).clamp(50.0, 280.0);
 
     return InkWell(
       borderRadius: BorderRadius.circular(14.0),
@@ -1471,23 +1979,15 @@ class _FestivalsScreenState extends State<FestivalsScreen>
     required List<_HomeCategoryItemData> items,
     required bool isLocked,
   }) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
-      ),
-      builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.78,
-        maxChildSize: 0.95,
-        minChildSize: 0.5,
-        expand: false,
-        builder: (_, scrollController) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+    final isDesktop = isDesktopViewport(context);
+
+    Widget buildBody(BuildContext ctx, ScrollController? scrollController) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 18.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!isDesktop) ...[
               Center(
                 child: Container(
                   width: 40,
@@ -1499,122 +1999,140 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                 ),
               ),
               const SizedBox(height: 14.0),
-              Row(
-                children: [
-                  Container(
-                    width: 4.0,
-                    height: 18.0,
-                    decoration: BoxDecoration(
-                      color: accentColor,
-                      borderRadius: BorderRadius.circular(2.0),
+            ],
+            Row(
+              children: [
+                Container(
+                  width: 4.0,
+                  height: 18.0,
+                  decoration: BoxDecoration(
+                    color: accentColor,
+                    borderRadius: BorderRadius.circular(2.0),
+                  ),
+                ),
+                const SizedBox(width: 8.0),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 18.0,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textNavy,
                     ),
                   ),
-                  const SizedBox(width: 8.0),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 18.0,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textNavy,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.of(ctx).pop(),
-                  ),
-                ],
-              ),
-              const Divider(),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final columns = responsiveGridColumns(
-                      context,
-                      mobile: 2,
-                      desktop: 3,
-                      wideDesktop: 4,
-                    );
-                    const spacing = 12.0;
-                    final tileWidth =
-                        (constraints.maxWidth - spacing * (columns - 1)) /
-                        columns;
-                    return SingleChildScrollView(
-                      controller: scrollController,
-                      padding: const EdgeInsets.only(top: 8.0, bottom: 16.0),
-                      child: Wrap(
-                        spacing: spacing,
-                        runSpacing: spacing,
-                        children: [
-                          for (final item in items)
-                            SizedBox(
-                              width: tileWidth,
-                              height: tileWidth / (1.5 / 2.0),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(16.0),
-                                onTap: () {
-                                  Navigator.of(ctx).pop();
-                                  _openHomeCategoryDetail(context, item);
-                                },
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFF8FAFC),
-                                    borderRadius: BorderRadius.circular(16.0),
-                                    border: Border.all(
-                                      color: const Color(0xFFE2E8F0),
-                                    ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(
-                                          alpha: 0.04,
-                                        ),
-                                        blurRadius: 8,
-                                        offset: const Offset(0, 3),
-                                      ),
-                                    ],
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+              ],
+            ),
+            const Divider(),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final columns = responsiveGridColumns(
+                    context,
+                    mobile: 2,
+                    desktop: 3,
+                    wideDesktop: 4,
+                  );
+                  const spacing = 12.0;
+                  final tileWidth =
+                      (constraints.maxWidth - spacing * (columns - 1)) /
+                      columns;
+                  return SingleChildScrollView(
+                    controller: scrollController,
+                    padding: const EdgeInsets.only(top: 8.0, bottom: 16.0),
+                    child: Wrap(
+                      spacing: spacing,
+                      runSpacing: spacing,
+                      children: [
+                        for (final item in items)
+                          SizedBox(
+                            width: tileWidth,
+                            height: tileWidth / (1.5 / 2.0),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(16.0),
+                              onTap: () {
+                                Navigator.of(ctx).pop();
+                                _openHomeCategoryDetail(context, item);
+                              },
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(16.0),
+                                  border: Border.all(
+                                    color: const Color(0xFFE2E8F0),
                                   ),
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(16.0),
-                                    child: Stack(
-                                      fit: StackFit.expand,
-                                      children: [
-                                        (item.isVideo ||
-                                                isVideoMediaUrl(item.imageUrl))
-                                            ? _AutoPlayVideoThumbnail(
-                                                videoUrl: item.imageUrl,
-                                                iconSize: 40.0,
-                                              )
-                                            : _buildAdminImage(
-                                                item.imageUrl,
-                                                width: double.infinity,
-                                                height: double.infinity,
-                                                fit: BoxFit.contain,
-                                              ),
-                                        if (isLocked)
-                                          const Positioned(
-                                            top: 8,
-                                            right: 8,
-                                            child: VipLockBadge(compact: true),
-                                          ),
-                                      ],
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.04,
+                                      ),
+                                      blurRadius: 8,
+                                      offset: const Offset(0, 3),
                                     ),
+                                  ],
+                                ),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(16.0),
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      (item.isVideo ||
+                                              isVideoMediaUrl(item.imageUrl))
+                                          ? _AutoPlayVideoThumbnail(
+                                              videoUrl: item.imageUrl,
+                                              iconSize: 40.0,
+                                            )
+                                          : _buildAdminImage(
+                                              item.imageUrl,
+                                              width: double.infinity,
+                                              height: double.infinity,
+                                              fit: BoxFit.contain,
+                                            ),
+                                      if (isLocked)
+                                        const Positioned(
+                                          top: 8,
+                                          right: 8,
+                                          child: VipLockBadge(compact: true),
+                                        ),
+                                    ],
                                   ),
                                 ),
                               ),
                             ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-      ),
+      );
+    }
+
+    showAdaptiveModalSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      desktopMaxWidth: 920.0,
+      desktopHeightFactor: 0.85,
+      backgroundColor: Colors.white,
+      builder: (ctx) => isDesktop
+          ? buildBody(ctx, null)
+          : DraggableScrollableSheet(
+              initialChildSize: 0.78,
+              maxChildSize: 0.95,
+              minChildSize: 0.5,
+              expand: false,
+              builder: (_, scrollController) =>
+                  buildBody(ctx, scrollController),
+            ),
     );
   }
 
@@ -1630,12 +2148,13 @@ class _FestivalsScreenState extends State<FestivalsScreen>
       return const SizedBox.shrink();
     }
 
-    const int minPerLine = 4;
-    const double maxCircleSize = 72.0;
-    const double minSpacing = 10.0;
+    final isDesktop = isDesktopViewport(context);
+    final int minPerLine = isDesktop ? 5 : 4;
+    final double maxCircleSize = isDesktop ? 136.0 : 72.0;
+    final double minSpacing = isDesktop ? 14.0 : 10.0;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0),
+      padding: EdgeInsets.symmetric(horizontal: isDesktop ? 20.0 : 16.0),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final maxWidth = constraints.maxWidth.isFinite
@@ -1675,41 +2194,44 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16.0,
+                      style: TextStyle(
+                        fontSize: isDesktop ? 17.5 : 16.0,
                         fontWeight: FontWeight.w800,
                         color: AppColors.textNavy,
                       ),
                     ),
                   ),
                   if (hasMore)
-                    GestureDetector(
-                      key: Key('view_more_$sectionKeyId'),
-                      onTap: () => _showCategoryItemsSheet(
-                        context,
-                        title: title,
-                        accentColor: accentColor,
-                        items: items,
-                        isLocked: isLocked,
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'View More',
-                            style: TextStyle(
-                              fontSize: 13.0,
-                              fontWeight: FontWeight.w700,
+                    MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        key: Key('view_more_$sectionKeyId'),
+                        onTap: () => _showCategoryItemsSheet(
+                          context,
+                          title: title,
+                          accentColor: accentColor,
+                          items: items,
+                          isLocked: isLocked,
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'View More',
+                              style: TextStyle(
+                                fontSize: 13.0,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF6D28D9),
+                              ),
+                            ),
+                            SizedBox(width: 2.0),
+                            Icon(
+                              Icons.arrow_forward_rounded,
+                              size: 13.0,
                               color: Color(0xFF6D28D9),
                             ),
-                          ),
-                          SizedBox(width: 2.0),
-                          Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 13.0,
-                            color: Color(0xFF6D28D9),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                 ],
@@ -1721,13 +2243,14 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                     : MainAxisAlignment.start,
                 children: [
                   for (var i = 0; i < visibleItems.length; i++) ...[
-                    if (!fillWidth && i > 0) const SizedBox(width: minSpacing),
+                    if (!fillWidth && i > 0) SizedBox(width: minSpacing),
                     _buildPosterSquareTile(
                       imageUrl: visibleItems[i].imageUrl,
                       isLocked: isLocked,
                       isVideo: visibleItems[i].isVideo,
                       tileSize: circleSize,
                       tileWidth: circleSize,
+                      tileHeight: circleSize * 1.32,
                       onTap: () =>
                           _openHomeCategoryDetail(context, visibleItems[i]),
                     ),
@@ -2021,17 +2544,17 @@ class _FestivalsScreenState extends State<FestivalsScreen>
     }
 
     final isDesktop = isDesktopViewport(context);
-    final heroMaxWidth = isDesktop ? 640.0 : double.infinity;
+    final heroMaxWidth = isDesktop ? 820.0 : double.infinity;
     final heroHorizontalPad = isDesktop ? 16.0 : 12.0;
     final viewportWidth = MediaQuery.sizeOf(context).width;
     final effectiveHeroWidth =
-        ((isDesktop && viewportWidth > 640.0 ? 640.0 : viewportWidth) -
+        ((isDesktop && viewportWidth > 820.0 ? 820.0 : viewportWidth) -
                 (heroHorizontalPad * 2))
-            .clamp(240.0, 640.0);
+            .clamp(240.0, 820.0);
     final hasLandscapeHeroAd = _heroSliders.any((s) => s['isHeroAd'] == 'true');
     final heroHeight = hasLandscapeHeroAd
-        ? (effectiveHeroWidth * 9.0 / 16.0 + 36.0).clamp(210.0, 350.0)
-        : (isDesktop ? 320.0 : 245.0);
+        ? (effectiveHeroWidth * 9.0 / 16.0 + 36.0).clamp(210.0, 380.0)
+        : (isDesktop ? 340.0 : 245.0);
 
     return Column(
       children: [
@@ -2041,47 +2564,103 @@ class _FestivalsScreenState extends State<FestivalsScreen>
             constraints: BoxConstraints(maxWidth: heroMaxWidth),
             child: SizedBox(
               height: heroHeight,
-              child: PageView.builder(
-                controller: _heroPageController,
-                itemCount: _heroSliders.length > 1 ? null : _heroSliders.length,
-                onPageChanged: (index) {
-                  setState(() => _heroCurrentPage = index);
-                },
-                itemBuilder: (context, index) {
-                  final slider = _heroSliders[index % _heroSliders.length];
-                  final imageUrl = slider['imageUrl'] ?? '';
-                  return Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: heroHorizontalPad,
-                    ),
-                    child: GestureDetector(
-                      onTap: () => _onHeroSlideTapped(slider),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(22.0),
-                          color: const Color(0xFFF1F5F9),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.08),
-                              blurRadius: 14,
-                              offset: const Offset(0, 5),
-                            ),
-                          ],
+              child: Stack(
+                children: [
+                  PageView.builder(
+                    controller: _heroPageController,
+                    itemCount: _heroSliders.length > 1 ? null : _heroSliders.length,
+                    onPageChanged: (index) {
+                      setState(() => _heroCurrentPage = index);
+                    },
+                    itemBuilder: (context, index) {
+                      final slider = _heroSliders[index % _heroSliders.length];
+                      final imageUrl = slider['imageUrl'] ?? '';
+                      return Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: heroHorizontalPad,
                         ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Image.network(
-                          imageUrl,
-                          width: double.infinity,
-                          height: double.infinity,
-                          fit: BoxFit.cover,
-                          gaplessPlayback: true,
-                          errorBuilder: (_, _, _) =>
-                              const SizedBox.shrink(),
+                        child: GestureDetector(
+                          onTap: () => _onHeroSlideTapped(slider),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(22.0),
+                              color: const Color(0xFFF1F5F9),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.08),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 5),
+                                ),
+                              ],
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: Image.network(
+                              imageUrl,
+                              width: double.infinity,
+                              height: double.infinity,
+                              fit: BoxFit.cover,
+                              gaplessPlayback: true,
+                              errorBuilder: (_, _, _) =>
+                                  const SizedBox.shrink(),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  if (isDesktop && _heroSliders.length > 1) ...[
+                    Positioned(
+                      left: 24.0,
+                      top: 0,
+                      bottom: 0,
+                      child: Center(
+                        child: Material(
+                          color: Colors.white.withValues(alpha: 0.9),
+                          shape: const CircleBorder(),
+                          elevation: 3,
+                          child: IconButton(
+                            tooltip: 'Previous slide',
+                            icon: const Icon(
+                              Icons.chevron_left_rounded,
+                              color: Color(0xFF0F172A),
+                            ),
+                            onPressed: () {
+                              _heroPageController.previousPage(
+                                duration: const Duration(milliseconds: 280),
+                                curve: Curves.easeOut,
+                              );
+                            },
+                          ),
                         ),
                       ),
                     ),
-                  );
-                },
+                    Positioned(
+                      right: 24.0,
+                      top: 0,
+                      bottom: 0,
+                      child: Center(
+                        child: Material(
+                          color: Colors.white.withValues(alpha: 0.9),
+                          shape: const CircleBorder(),
+                          elevation: 3,
+                          child: IconButton(
+                            tooltip: 'Next slide',
+                            icon: const Icon(
+                              Icons.chevron_right_rounded,
+                              color: Color(0xFF0F172A),
+                            ),
+                            onPressed: () {
+                              _heroPageController.nextPage(
+                                duration: const Duration(milliseconds: 280),
+                                curve: Curves.easeOut,
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
@@ -2541,65 +3120,128 @@ class _BuyFramesSheetState extends State<_BuyFramesSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return DraggableScrollableSheet(
-      initialChildSize: 0.85,
-      maxChildSize: 0.95,
-      expand: false,
-      builder: (ctx, scrollCtrl) => Container(
-        decoration: const BoxDecoration(
+    final isDesktop = isDesktopViewport(context);
+
+    Widget buildBody(ScrollController? scrollCtrl) {
+      return Container(
+        decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: isDesktop
+              ? BorderRadius.circular(24)
+              : const BorderRadius.vertical(top: Radius.circular(24)),
         ),
         child: Column(
           children: [
-            // Handle bar
-            const SizedBox(height: 10),
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFCBD5E1),
-                  borderRadius: BorderRadius.circular(2),
+            if (!isDesktop) ...[
+              // Handle bar
+              const SizedBox(height: 10),
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 14),
+              const SizedBox(height: 14),
+            ] else
+              const SizedBox(height: 18),
             // Header
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _title,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w900,
-                            color: Color(0xFF1E293B),
-                          ),
-                        ),
-                        Text(
-                          _subtitle,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF64748B),
-                          ),
-                        ),
-                      ],
+            if (isDesktop)
+              Container(
+                margin: const EdgeInsets.fromLTRB(20, 16, 20, 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 14,
+                ),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFEFF6FF), Color(0xFFE0E7FF)],
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.shopping_cart_outlined,
+                        color: Color(0xFF2563EB),
+                        size: 24,
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _title,
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF1E293B),
+                            ),
+                          ),
+                          Text(
+                            _subtitle,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: Color(0xFF475569),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+              )
+            else ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _title,
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF1E293B),
+                            ),
+                          ),
+                          Text(
+                            _subtitle,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const Divider(height: 20),
+              const Divider(height: 20),
+            ],
             // Content
             Expanded(
               child: _loading
@@ -2662,7 +3304,7 @@ class _BuyFramesSheetState extends State<_BuyFramesSheet> {
                       ),
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: responsiveGridColumns(
-                          ctx,
+                          context,
                           mobile: 2,
                           desktop: 3,
                           wideDesktop: 4,
@@ -2889,7 +3531,18 @@ class _BuyFramesSheetState extends State<_BuyFramesSheet> {
             ),
           ],
         ),
-      ),
+      );
+    }
+
+    if (isDesktop) {
+      return buildBody(null);
+    }
+
+    return DraggableScrollableSheet(
+      initialChildSize: 0.85,
+      maxChildSize: 0.95,
+      expand: false,
+      builder: (ctx, scrollCtrl) => buildBody(scrollCtrl),
     );
   }
 }

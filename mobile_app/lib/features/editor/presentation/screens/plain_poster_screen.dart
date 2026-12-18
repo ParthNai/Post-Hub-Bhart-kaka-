@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:panchayat_post/core/routes/app_routes.dart';
 import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/features/auth/data/auth_service.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_profile.dart';
@@ -514,64 +515,178 @@ class _PlainPosterScreenState extends State<PlainPosterScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final frames = PosterFrames.list;
-
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0.5,
-        foregroundColor: const Color(0xFF0F172A),
-        title: Text(
-          widget.imageMode ? 'Image with Frame' : 'Text with Frame',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
-        ),
-        actions: [
+  Widget _buildStudioTopHeader(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 10.0),
+      child: Row(
+        children: [
+          if (Navigator.of(context).canPop()) ...[
+            IconButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.arrow_back_rounded, size: 20.0),
+              tooltip: 'Back',
+              style: IconButton.styleFrom(
+                backgroundColor: const Color(0xFFF8FAFC),
+                side: const BorderSide(color: Color(0xFFE2E8F0)),
+              ),
+            ),
+            const SizedBox(width: 10.0),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.imageMode ? 'Image with Frame' : 'Text with Frame',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 17,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+                Text(
+                  widget.imageMode
+                      ? 'Add your image with beautiful frame'
+                      : 'Add your text with beautiful frame',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: Color(0xFF64748B),
+                  ),
+                ),
+              ],
+            ),
+          ),
           IconButton(
             onPressed: _isSharing ? null : _sharePoster,
-            icon: const Icon(Icons.share_rounded),
+            icon: const Icon(Icons.share_rounded, size: 19.0),
             tooltip: 'Share',
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 10.0),
-            child: ElevatedButton.icon(
-              onPressed: _isSaving ? null : _downloadPoster,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF6D28D9),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
+          const SizedBox(width: 4.0),
+          ElevatedButton.icon(
+            onPressed: _isSaving ? null : _downloadPoster,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF6D28D9),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
               ),
-              icon: _isSaving
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Icon(Icons.download_rounded, size: 17),
-              label: const Text(
-                'Download',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 9,
               ),
+            ),
+            icon: _isSaving
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.download_rounded, size: 16),
+            label: const Text(
+              'Download',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  void _resetDesktopStudio() {
+    setState(() {
+      _headlineController.text = widget.initialHeadline;
+      _bodyController.text = widget.initialBody;
+      _backgroundImageBytes = null;
+      _imageTransformController.value = Matrix4.identity();
+      _headlineOffset = Offset.zero;
+      _bodyOffset = Offset.zero;
+      _headlineScale = 1.0;
+      _bodyScale = 1.0;
+      _selectedTextTarget = _SelectedPlainTextTarget.none;
+      _selectedFrameId = 'none';
+      _pageColor = const Color(0xFFFFFFFF);
+      _textColor = const Color(0xFF0F172A);
+      _fontSize = 22.0;
+      _textAlign = TextAlign.center;
+      _photoTransform = const PosterPhotoTransform();
+      _photoTransformNotifier.value = _photoTransform;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final frames = PosterFrames.list;
+    final isDesktop = isDesktopViewport(context);
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
+      appBar: isDesktop
+          ? null
+          : AppBar(
+              backgroundColor: Colors.white,
+              elevation: 0.5,
+              foregroundColor: const Color(0xFF0F172A),
+              title: Text(
+                widget.imageMode ? 'Image with Frame' : 'Text with Frame',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 16,
+                ),
+              ),
+              actions: [
+                IconButton(
+                  onPressed: _isSharing ? null : _sharePoster,
+                  icon: const Icon(Icons.share_rounded),
+                  tooltip: 'Share',
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 10.0),
+                  child: ElevatedButton.icon(
+                    onPressed: _isSaving ? null : _downloadPoster,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF6D28D9),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                    ),
+                    icon: _isSaving
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.download_rounded, size: 17),
+                    label: const Text(
+                      'Download',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
       body: Builder(
         builder: (context) {
-          final isDesktop = isDesktopViewport(context);
 
           final canvasWidget = Listener(
             onPointerDown: (_) {
@@ -1257,9 +1372,123 @@ class _PlainPosterScreenState extends State<PlainPosterScreen> {
                     ],
                   ),
                   const SizedBox(height: 8.0),
-                  SizedBox(
-                    height: 124.0,
-                    child: ListView.separated(
+                  if (isDesktop)
+                    Wrap(
+                      spacing: 8.0,
+                      runSpacing: 8.0,
+                      children: frames.map((frame) {
+                        final selected = _selectedFrameId == frame.id;
+                        return MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            onTap: () => setState(() {
+                              _selectedFrameId = frame.id;
+                              _adjustFramePhotoOnCanvas = false;
+                              _photoTransform = const PosterPhotoTransform();
+                              _photoTransformNotifier.value = _photoTransform;
+                            }),
+                            child: Container(
+                              width: 82.0,
+                              height: 112.0,
+                              padding: const EdgeInsets.all(5.0),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? const Color(0xFFF3E8FF)
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(12.0),
+                                border: Border.all(
+                                  color: selected
+                                      ? const Color(0xFF6D28D9)
+                                      : const Color(0xFFE2E8F0),
+                                  width: selected ? 2.0 : 1.0,
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      Container(
+                                        width: 46.0,
+                                        height: 60.0,
+                                        decoration: BoxDecoration(
+                                          color: frame.previewColor.withValues(
+                                            alpha: 0.14,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            8.0,
+                                          ),
+                                          border: Border.all(
+                                            color: frame.previewColor
+                                                .withValues(alpha: 0.6),
+                                            width: 1.2,
+                                          ),
+                                        ),
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            7.0,
+                                          ),
+                                          child: FrameThumbnailPreview(
+                                            frame: frame,
+                                            user: _currentUser,
+                                          ),
+                                        ),
+                                      ),
+                                      if (frame.isPersonalFrame)
+                                        Positioned(
+                                          top: -4.0,
+                                          left: -4.0,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 4.0,
+                                              vertical: 1.0,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFF2563EB),
+                                              borderRadius:
+                                                  BorderRadius.circular(6.0),
+                                            ),
+                                            child: const Text(
+                                              'Personal',
+                                              style: TextStyle(
+                                                fontSize: 7.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4.0),
+                                  Flexible(
+                                    child: Text(
+                                      frame.name,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 10.0,
+                                        height: 1.15,
+                                        fontWeight: FontWeight.w700,
+                                        color: selected
+                                            ? const Color(0xFF6D28D9)
+                                            : const Color(0xFF334155),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    )
+                  else
+                    SizedBox(
+                      height: 124.0,
+                      child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       itemCount: frames.length,
                       separatorBuilder: (_, _) => const SizedBox(width: 8.0),
@@ -1379,31 +1608,134 @@ class _PlainPosterScreenState extends State<PlainPosterScreen> {
           ];
 
           if (isDesktop) {
-            return DesktopStudioWorkspace(
-              canvasPane: SingleChildScrollView(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 440.0),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Padding(
-                        padding: EdgeInsets.only(bottom: 10.0),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: AccountPlanChip(),
+            final pageTitle =
+                widget.imageMode ? 'Image with Frame' : 'Text with Frame';
+            final pageSubtitle = widget.imageMode
+                ? 'Add your image with beautiful frame'
+                : 'Add your text with beautiful frame';
+
+            return DesktopNavigationShell(
+              selectedIndex: -1,
+              activeRouteName: AppRoutes.plainPoster,
+              uniqueId: _currentUser?.uniqueId,
+              topBar: DesktopTopHeaderBar(
+                title: pageTitle,
+                subtitle: pageSubtitle,
+                uniqueId: _currentUser?.uniqueId,
+              ),
+              body: DesktopStudioWorkspace(
+                controlsFirst: true,
+                useFloatingCards: true,
+                sidebarWidth: 460.0,
+                controlsPane: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildStudioTopHeader(context),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16.0),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: AccountPlanChip(),
+                      ),
+                    ),
+                    const SizedBox(height: 6.0),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(
+                          16.0,
+                          8.0,
+                          16.0,
+                          16.0,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: controlsWidgets,
                         ),
                       ),
-                      canvasWidget,
-                    ],
-                  ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 14.0),
+                      child: SizedBox(
+                        height: 46.0,
+                        child: FilledButton.icon(
+                          onPressed: _isSaving ? null : _downloadPoster,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF7C3AED),
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14.0),
+                            ),
+                          ),
+                          icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
+                          label: const Text(
+                            'Generate Design',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              controlsPane: SingleChildScrollView(
-                padding: const EdgeInsets.all(20.0),
-                child: Column(
+                canvasPane: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: controlsWidgets,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.visibility_outlined,
+                          size: 18.0,
+                          color: Color(0xFF4F46E5),
+                        ),
+                        const SizedBox(width: 8.0),
+                        const Expanded(
+                          child: Text(
+                            'Live Preview',
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _resetDesktopStudio,
+                          icon: const Icon(Icons.refresh_rounded, size: 16.0),
+                          label: const Text(
+                            'Reset',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF4338CA),
+                            side: const BorderSide(color: Color(0xFFC7D2FE)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18.0),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12.0,
+                              vertical: 8.0,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12.0),
+                    Expanded(
+                      child: Center(
+                        child: SingleChildScrollView(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 420.0),
+                            child: canvasWidget,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             );

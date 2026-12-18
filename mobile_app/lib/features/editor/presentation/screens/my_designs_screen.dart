@@ -557,12 +557,11 @@ class _MyDesignsScreenState extends State<MyDesignsScreen> {
   // --- MODALS: FILTER, SORT ---
 
   void _openSortModal() {
-    showModalBottomSheet(
+    showAdaptiveModalSheet<void>(
       context: context,
+      isScrollControlled: false,
+      desktopMaxWidth: 440.0,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20.0)),
-      ),
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 16.0),
@@ -570,17 +569,19 @@ class _MyDesignsScreenState extends State<MyDesignsScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(
-                child: Container(
-                  width: 40.0,
-                  height: 4.0,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFCBD5E1),
-                    borderRadius: BorderRadius.circular(2.0),
+              if (!isDesktopViewport(ctx)) ...[
+                Center(
+                  child: Container(
+                    width: 40.0,
+                    height: 4.0,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD5E1),
+                      borderRadius: BorderRadius.circular(2.0),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 16.0),
+                const SizedBox(height: 16.0),
+              ],
               const Text(
                 'Sort Designs By',
                 style: TextStyle(
@@ -632,17 +633,25 @@ class _MyDesignsScreenState extends State<MyDesignsScreen> {
         AppStrings.of(AppStrings.defaultLanguageCode);
 
     final displayDesigns = _filteredAndSortedDesigns;
+    final isDesktop = isDesktopViewport(context);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: const Color(0xFFF6F7FC),
       body: DesktopNavigationShell(
         selectedIndex: 3,
         uniqueId: _currentUser?.uniqueId,
+        topBar: isDesktop
+            ? DesktopTopHeaderBar(
+                title: 'મારા ડિઝાઇન્સ',
+                subtitle: 'તમારી બધી રચનાત્મક ડિઝાઇન્સ એક જગ્યાએ',
+                uniqueId: _currentUser?.uniqueId,
+              )
+            : null,
         body: SafeArea(
           child: Column(
             children: [
-              // 1. Redesigned Premium Header
-              _buildHeader(s),
+              // 1. Redesigned Premium Header (mobile)
+              if (!isDesktop) _buildHeader(s),
 
               // Scrollable Content
               Expanded(
@@ -662,18 +671,40 @@ class _MyDesignsScreenState extends State<MyDesignsScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const SizedBox(height: 12.0),
+                              const SizedBox(height: 16.0),
 
                               // 2. Summary Metric Cards Row
                               _buildSummaryCardsRow(s),
-                              const SizedBox(height: 14.0),
+                              const SizedBox(height: 16.0),
 
-                              // 3. Category Filter Chips
-                              _buildCategoryFilters(s),
+                              // 3. Category Filter Chips (+ desktop view/sort controls)
+                              if (isDesktop)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16.0,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: _buildCategoryFilters(
+                                          s,
+                                          horizontalPadding: 0.0,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12.0),
+                                      ..._buildViewSortControls(),
+                                    ],
+                                  ),
+                                )
+                              else
+                                _buildCategoryFilters(s),
                               const SizedBox(height: 18.0),
 
-                              // 5. Gallery Toolbar (Heading + View Mode Toggles + Sort)
-                              _buildGalleryToolbar(s),
+                              // 5. Gallery Toolbar (Heading + mobile toggles)
+                              _buildGalleryToolbar(
+                                s,
+                                showControls: !isDesktop,
+                              ),
                               const SizedBox(height: 14.0),
 
                               // 6. Posters Display (Grid or List or Empty)
@@ -916,11 +947,14 @@ class _MyDesignsScreenState extends State<MyDesignsScreen> {
 
   // --- 3. Category Filter Chips ---
 
-  Widget _buildCategoryFilters(AppStrings s) {
+  Widget _buildCategoryFilters(
+    AppStrings s, {
+    double horizontalPadding = 16.0,
+  }) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 16.0),
+      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
       child: Row(
         children: _categories.map((category) {
           final isSelected = _selectedCategory == category;
@@ -1010,7 +1044,80 @@ class _MyDesignsScreenState extends State<MyDesignsScreen> {
 
   // --- 5. Gallery Toolbar (Heading + View Mode Toggles + Sort) ---
 
-  Widget _buildGalleryToolbar(AppStrings s) {
+  List<Widget> _buildViewSortControls() {
+    return [
+      // Grid View Toggle
+      InkWell(
+        key: const ValueKey('toggle_grid_view'),
+        borderRadius: BorderRadius.circular(12.0),
+        onTap: () => setState(() => _isGridView = true),
+        child: Container(
+          width: 36.0,
+          height: 36.0,
+          decoration: BoxDecoration(
+            color: _isGridView
+                ? const Color(0xFF6D28D9)
+                : const Color(0xFFF3E8FF),
+            borderRadius: BorderRadius.circular(12.0),
+          ),
+          alignment: Alignment.center,
+          child: Icon(
+            Icons.grid_view_rounded,
+            size: 18.0,
+            color: _isGridView ? Colors.white : const Color(0xFF6D28D9),
+          ),
+        ),
+      ),
+      const SizedBox(width: 8.0),
+
+      // List View Toggle
+      InkWell(
+        key: const ValueKey('toggle_list_view'),
+        borderRadius: BorderRadius.circular(12.0),
+        onTap: () => setState(() => _isGridView = false),
+        child: Container(
+          width: 36.0,
+          height: 36.0,
+          decoration: BoxDecoration(
+            color: !_isGridView
+                ? const Color(0xFF6D28D9)
+                : const Color(0xFFF3E8FF),
+            borderRadius: BorderRadius.circular(12.0),
+          ),
+          alignment: Alignment.center,
+          child: Icon(
+            Icons.format_list_bulleted_rounded,
+            size: 18.0,
+            color: !_isGridView ? Colors.white : const Color(0xFF6D28D9),
+          ),
+        ),
+      ),
+      const SizedBox(width: 8.0),
+
+      // Sort Button
+      InkWell(
+        key: const ValueKey('button_sort_designs'),
+        borderRadius: BorderRadius.circular(12.0),
+        onTap: _openSortModal,
+        child: Container(
+          width: 36.0,
+          height: 36.0,
+          decoration: BoxDecoration(
+            color: const Color(0xFFF3E8FF),
+            borderRadius: BorderRadius.circular(12.0),
+          ),
+          alignment: Alignment.center,
+          child: const Icon(
+            Icons.swap_vert_rounded,
+            size: 18.0,
+            color: Color(0xFF6D28D9),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  Widget _buildGalleryToolbar(AppStrings s, {bool showControls = true}) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16.0),
       child: Row(
@@ -1038,74 +1145,7 @@ class _MyDesignsScreenState extends State<MyDesignsScreen> {
             ),
           ),
 
-          // Grid View Toggle
-          InkWell(
-            key: const ValueKey('toggle_grid_view'),
-            borderRadius: BorderRadius.circular(12.0),
-            onTap: () => setState(() => _isGridView = true),
-            child: Container(
-              width: 36.0,
-              height: 36.0,
-              decoration: BoxDecoration(
-                color: _isGridView
-                    ? const Color(0xFF6D28D9)
-                    : const Color(0xFFF3E8FF),
-                borderRadius: BorderRadius.circular(12.0),
-              ),
-              alignment: Alignment.center,
-              child: Icon(
-                Icons.grid_view_rounded,
-                size: 18.0,
-                color: _isGridView ? Colors.white : const Color(0xFF6D28D9),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8.0),
-
-          // List View Toggle
-          InkWell(
-            key: const ValueKey('toggle_list_view'),
-            borderRadius: BorderRadius.circular(12.0),
-            onTap: () => setState(() => _isGridView = false),
-            child: Container(
-              width: 36.0,
-              height: 36.0,
-              decoration: BoxDecoration(
-                color: !_isGridView
-                    ? const Color(0xFF6D28D9)
-                    : const Color(0xFFF3E8FF),
-                borderRadius: BorderRadius.circular(12.0),
-              ),
-              alignment: Alignment.center,
-              child: Icon(
-                Icons.format_list_bulleted_rounded,
-                size: 18.0,
-                color: !_isGridView ? Colors.white : const Color(0xFF6D28D9),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8.0),
-
-          // Sort Button
-          InkWell(
-            key: const ValueKey('button_sort_designs'),
-            borderRadius: BorderRadius.circular(12.0),
-            onTap: _openSortModal,
-            child: Container(
-              width: 36.0,
-              height: 36.0,
-              decoration: BoxDecoration(
-                color: const Color(0xFFF3E8FF),
-                borderRadius: BorderRadius.circular(12.0),
-              ),
-              alignment: Alignment.center,
-              child: const Icon(
-                Icons.swap_vert_rounded,
-                size: 18.0,
-                color: Color(0xFF6D28D9),
-              ),
-            ),
-          ),
+          if (showControls) ..._buildViewSortControls(),
         ],
       ),
     );

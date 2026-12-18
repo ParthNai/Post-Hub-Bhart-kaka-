@@ -413,125 +413,238 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   @override
   Widget build(BuildContext context) {
     final isDesktop = isDesktopViewport(context);
+    if (isDesktop) {
+      return Scaffold(
+        backgroundColor: const Color(0xFFF5F3FF),
+        body: SafeArea(child: _buildDesktopLayout(context)),
+      );
+    }
+
     return Scaffold(
-      backgroundColor: isDesktop ? const Color(0xFFF1F5F9) : Colors.white,
+      backgroundColor: Colors.white,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
-          child: ResponsiveFormContainer(
-            maxWidth: 520.0,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Back button
-                Row(
-                  children: [
-                    Material(
-                      color: const Color(0xFFF8FAFC),
-                      shape: const CircleBorder(),
-                      child: InkWell(
-                        customBorder: const CircleBorder(),
-                        onTap: () {
-                          if (Navigator.of(context).canPop()) {
-                            Navigator.of(context).pop();
-                          } else {
-                            Navigator.of(context)
-                                .pushReplacementNamed(AppRoutes.welcome);
-                          }
-                        },
-                        child: Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
-                          ),
-                          child: const Icon(
-                            Icons.arrow_back_ios_new_rounded,
-                            size: 16,
-                            color: Color(0xFF0F172A),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Back button
+              Row(
+                children: [
+                  _buildBackButton(context),
+                ],
+              ),
+              const SizedBox(height: 12),
 
-                // Brand logo
-                Center(
-                  child: Image.asset(
-                    AppAssets.panchayatLogo,
+              // Brand logo
+              Center(
+                child: Image.asset(
+                  AppAssets.panchayatLogo,
+                  height: 72,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => Image.asset(
+                    AppAssets.panchayatLogoOriginal,
                     height: 72,
                     fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => Image.asset(
-                      AppAssets.panchayatLogoOriginal,
-                      height: 72,
-                      fit: BoxFit.contain,
-                    ),
                   ),
                 ),
-                const SizedBox(height: 18),
+              ),
+              const SizedBox(height: 18),
 
+              const Text(
+                'Create your account',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF0F172A),
+                  letterSpacing: -0.5,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Join Panchayat Post and create beautiful\nposts for your community.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Color(0xFF64748B),
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 24),
+
+              if (_isLoadingSchema)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 48.0),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_schemaError != null || _schema == null)
+                _buildSchemaErrorCard()
+              else
+                _buildDynamicForm(_schema!, isDesktop: false),
+
+              const SizedBox(height: 22),
+              _buildLoginFooterLink(),
+              const SizedBox(height: 20),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBackButton(BuildContext context) {
+    return Material(
+      color: const Color(0xFFF8FAFC),
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: () {
+          if (Navigator.of(context).canPop()) {
+            Navigator.of(context).pop();
+          } else {
+            Navigator.of(context).pushReplacementNamed(AppRoutes.welcome);
+          }
+        },
+        child: Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: const Icon(
+            Icons.arrow_back_ios_new_rounded,
+            size: 16,
+            color: Color(0xFF0F172A),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLoginFooterLink() {
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        const Text(
+          'Already have an account? ',
+          style: TextStyle(fontSize: 14, color: Color(0xFF64748B)),
+        ),
+        GestureDetector(
+          onTap: _navigateToLogin,
+          child: const Text(
+            'Log in',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF4F46E5),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDesktopLayout(BuildContext context) {
+    return DesktopCenteredCardShell(
+      splitInSingleCard: true,
+      splitMaxWidth: 1080.0,
+      splitLeftFlex: 4,
+      splitRightFlex: 7,
+      sideShowcase: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFF5F3FF), Color(0xFFEEF2FF), Color(0xFFE0E7FF)],
+          ),
+        ),
+        padding: const EdgeInsets.fromLTRB(28.0, 28.0, 28.0, 24.0),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Align(
+              alignment: Alignment.topLeft,
+              child: _buildBackButton(context),
+            ),
+            const SizedBox(height: 18.0),
+            Column(
+              children: [
+                Image.asset(
+                  AppAssets.panchayatLogo,
+                  height: 76,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => Image.asset(
+                    AppAssets.panchayatLogoOriginal,
+                    height: 76,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+                const SizedBox(height: 16.0),
                 const Text(
-                  'Create your account',
+                  'Create Account',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 26,
+                    fontSize: 28,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFF0F172A),
+                    color: Color(0xFF1E1B4B),
                     letterSpacing: -0.5,
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 8.0),
                 const Text(
                   'Join Panchayat Post and create beautiful\nposts for your community.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 14,
-                    color: Color(0xFF64748B),
+                    fontSize: 13.5,
+                    color: Color(0xFF475569),
                     height: 1.45,
                   ),
                 ),
-                const SizedBox(height: 24),
-
-                if (_isLoadingSchema)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 48.0),
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                else if (_schemaError != null || _schema == null)
-                  _buildSchemaErrorCard()
-                else
-                  _buildDynamicForm(_schema!),
-
-                const SizedBox(height: 22),
-
-                // Login Link
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    const Text(
-                      'Already have an account? ',
-                      style: TextStyle(fontSize: 14, color: Color(0xFF64748B)),
-                    ),
-                    GestureDetector(
-                      onTap: _navigateToLogin,
-                      child: const Text(
-                        'Log in',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF0056D2),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
               ],
             ),
+            const SizedBox(height: 20.0),
+            Image.asset(
+              AppAssets.createAccountHero,
+              height: 195,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => Image.asset(
+                AppAssets.loginHeroLaptop,
+                height: 195,
+                fit: BoxFit.contain,
+              ),
+            ),
+          ],
+        ),
+      ),
+      child: Container(
+        color: const Color(0xFFFAF9FF),
+        padding: const EdgeInsets.all(20.0),
+        child: ResponsiveFormContainer(
+          maxWidth: 740.0,
+          outerMargin: EdgeInsets.zero,
+          cardPadding: const EdgeInsets.symmetric(
+            horizontal: 24.0,
+            vertical: 22.0,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_isLoadingSchema)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 64.0),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_schemaError != null || _schema == null)
+                _buildSchemaErrorCard()
+              else
+                _buildDynamicForm(_schema!, isDesktop: true),
+              const SizedBox(height: 16.0),
+              _buildLoginFooterLink(),
+            ],
           ),
         ),
       ),
@@ -581,156 +694,193 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     );
   }
 
-  Widget _buildDynamicForm(UserFormSchema schema) {
+  Widget _buildDynamicForm(UserFormSchema schema, {required bool isDesktop}) {
     final selectedCat = _selectedCategoryDef;
+
+    final leftColumnWidgets = <Widget>[
+      for (final field in schema.systemFields) ...[
+        _buildFieldWidget(field),
+        if (field.type == 'pin' || field.key == 'pin') ...[
+          const SizedBox(height: 14),
+          _buildConfirmPinField(),
+        ],
+        const SizedBox(height: 14),
+      ],
+    ];
+
+    final rightColumnWidgets = <Widget>[
+      if (schema.enabled) ...[
+        for (final field in schema.fields) ...[
+          _buildFieldWidget(field),
+          const SizedBox(height: 14),
+        ],
+        if (schema.categoryField != null) ...[
+          _buildCategorySelector(schema.categoryField!),
+          const SizedBox(height: 14),
+        ],
+        if (selectedCat != null)
+          for (final field in selectedCat.fields) ...[
+            _buildFieldWidget(field),
+            const SizedBox(height: 14),
+          ],
+      ],
+    ];
+
+    final termsAndSubmitWidgets = <Widget>[
+      // Terms & Conditions Checkbox
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 24,
+            height: 24,
+            child: Checkbox(
+              value: _termsAccepted,
+              activeColor: const Color(0xFF4F46E5),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(5),
+              ),
+              side: BorderSide(
+                color: _showTermsError
+                    ? const Color(0xFFEF4444)
+                    : const Color(0xFF94A3B8),
+                width: 1.5,
+              ),
+              onChanged: (val) {
+                setState(() {
+                  _termsAccepted = val ?? false;
+                  if (_termsAccepted) _showTermsError = false;
+                });
+              },
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 2.0),
+              child: RichText(
+                text: TextSpan(
+                  style: const TextStyle(
+                    fontSize: 13.0,
+                    color: Color(0xFF475569),
+                    height: 1.4,
+                  ),
+                  children: [
+                    const TextSpan(text: 'I agree to the '),
+                    TextSpan(
+                      text: 'Terms & Conditions',
+                      style: const TextStyle(
+                        color: Color(0xFF4F46E5),
+                        fontWeight: FontWeight.w600,
+                        decoration: TextDecoration.underline,
+                      ),
+                      recognizer: _termsRecognizer,
+                    ),
+                    const TextSpan(text: ' and '),
+                    TextSpan(
+                      text: 'Privacy Policy',
+                      style: const TextStyle(
+                        color: Color(0xFF4F46E5),
+                        fontWeight: FontWeight.w600,
+                        decoration: TextDecoration.underline,
+                      ),
+                      recognizer: _privacyRecognizer,
+                    ),
+                    const TextSpan(text: '.'),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      if (_showTermsError) ...[
+        const SizedBox(height: 6),
+        const Padding(
+          padding: EdgeInsets.only(left: 34.0),
+          child: Text(
+            'Please agree to the Terms & Conditions and Privacy Policy.',
+            style: TextStyle(
+              color: Color(0xFFEF4444),
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+      ],
+      const SizedBox(height: 20),
+
+      // Submit button
+      SizedBox(
+        height: 48,
+        child: ElevatedButton(
+          onPressed: _isSubmitting ? null : _handleRegister,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: isDesktop
+                ? const Color(0xFF5B21B6)
+                : const Color(0xFF0056D2),
+            foregroundColor: Colors.white,
+            disabledBackgroundColor: const Color(0xFF93C5FD),
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+            ),
+          ),
+          child: _isSubmitting
+              ? const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text(
+                  'Create Account →',
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+        ),
+      ),
+    ];
+
+    if (isDesktop) {
+      return Form(
+        key: _formKey,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: leftColumnWidgets,
+              ),
+            ),
+            const SizedBox(width: 22.0),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ...rightColumnWidgets,
+                  ...termsAndSubmitWidgets,
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Form(
       key: _formKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // 1. System fields from API schema (name, mobile, pin)
-          for (final field in schema.systemFields) ...[
-            _buildFieldWidget(field),
-            if (field.type == 'pin' || field.key == 'pin') ...[
-              const SizedBox(height: 16),
-              _buildConfirmPinField(),
-            ],
-            const SizedBox(height: 16),
-          ],
-
-          // 2. Admin-configured shared fields & category selector (only when enabled == true)
-          if (schema.enabled) ...[
-            for (final field in schema.fields) ...[
-              _buildFieldWidget(field),
-              const SizedBox(height: 16),
-            ],
-            if (schema.categoryField != null) ...[
-              _buildCategorySelector(schema.categoryField!),
-              const SizedBox(height: 16),
-            ],
-            if (selectedCat != null)
-              for (final field in selectedCat.fields) ...[
-                _buildFieldWidget(field),
-                const SizedBox(height: 16),
-              ],
-          ],
-
-          // 3. Terms & Conditions Checkbox
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 24,
-                height: 24,
-                child: Checkbox(
-                  value: _termsAccepted,
-                  activeColor: const Color(0xFF0056D2),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  side: BorderSide(
-                    color: _showTermsError
-                        ? const Color(0xFFEF4444)
-                        : const Color(0xFF94A3B8),
-                    width: 1.5,
-                  ),
-                  onChanged: (val) {
-                    setState(() {
-                      _termsAccepted = val ?? false;
-                      if (_termsAccepted) _showTermsError = false;
-                    });
-                  },
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 2.0),
-                  child: RichText(
-                    text: TextSpan(
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        color: Color(0xFF475569),
-                        height: 1.4,
-                      ),
-                      children: [
-                        const TextSpan(text: 'I agree to the '),
-                        TextSpan(
-                          text: 'Terms & Conditions',
-                          style: const TextStyle(
-                            color: Color(0xFF0056D2),
-                            fontWeight: FontWeight.w600,
-                            decoration: TextDecoration.underline,
-                          ),
-                          recognizer: _termsRecognizer,
-                        ),
-                        const TextSpan(text: ' and '),
-                        TextSpan(
-                          text: 'Privacy Policy',
-                          style: const TextStyle(
-                            color: Color(0xFF0056D2),
-                            fontWeight: FontWeight.w600,
-                            decoration: TextDecoration.underline,
-                          ),
-                          recognizer: _privacyRecognizer,
-                        ),
-                        const TextSpan(text: '.'),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (_showTermsError) ...[
-            const SizedBox(height: 6),
-            const Padding(
-              padding: EdgeInsets.only(left: 34.0),
-              child: Text(
-                'Please agree to the Terms & Conditions and Privacy Policy.',
-                style: TextStyle(
-                  color: Color(0xFFEF4444),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 24),
-
-          // Submit button
-          SizedBox(
-            height: 52,
-            child: ElevatedButton(
-              onPressed: _isSubmitting ? null : _handleRegister,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0056D2),
-                foregroundColor: Colors.white,
-                disabledBackgroundColor: const Color(0xFF93C5FD),
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              child: _isSubmitting
-                  ? const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.5,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Text(
-                      'Create Account →',
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-            ),
-          ),
+          ...leftColumnWidgets,
+          ...rightColumnWidgets,
+          ...termsAndSubmitWidgets,
         ],
       ),
     );

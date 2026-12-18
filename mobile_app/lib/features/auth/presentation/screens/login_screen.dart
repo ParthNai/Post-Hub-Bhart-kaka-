@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:panchayat_post/core/constants/app_assets.dart';
 import 'package:panchayat_post/core/constants/app_colors.dart';
+import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
 import 'package:panchayat_post/core/services/session_service.dart';
@@ -10,6 +11,7 @@ import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/features/auth/data/auth_service.dart';
 import 'package:panchayat_post/features/auth/presentation/widgets/auth_header_widget.dart';
 import 'package:panchayat_post/features/auth/presentation/widgets/auth_text_field.dart';
+import 'package:panchayat_post/features/splash/presentation/widgets/brand_logo_widget.dart';
 import 'package:panchayat_post/features/welcome/presentation/widgets/welcome_background_painter.dart';
 
 /// Screen 04: User Login Screen.
@@ -137,67 +139,203 @@ class _LoginScreenState extends State<LoginScreen> {
 
     return Scaffold(
       backgroundColor: Colors.white,
-      body: CustomPaint(
-        painter: const WelcomeBackgroundPainter(),
-        child: SafeArea(
-          child: Column(
-            children: [
-              // 1. Header (Back, Logo, Language Selector)
-              ResponsiveContentConstraint(
-                maxWidth: 1100.0,
-                child: AuthHeaderWidget(
-                  onBackPressed: () => Navigator.of(context).maybePop(),
+      body: isDesktopViewport(context)
+          ? _buildDesktopLayout(context, strings)
+          : CustomPaint(
+              painter: const WelcomeBackgroundPainter(),
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    // 1. Header (Back, Logo, Language Selector)
+                    AuthHeaderWidget(
+                      onBackPressed: () => Navigator.of(context).maybePop(),
+                    ),
+
+                    // 2. Scrollable Login Form
+                    Expanded(
+                      child: SingleChildScrollView(
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        physics: const ClampingScrollPhysics(),
+                        padding: const EdgeInsets.symmetric(horizontal: 18.0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            const SizedBox(height: 10.0),
+
+                            // Hero Illustration (Laptop surrounded by poster templates)
+                            Image.asset(
+                              AppAssets.loginHeroLaptop,
+                              height: 105.0,
+                              fit: BoxFit.contain,
+                            ),
+                            const SizedBox(height: 14.0),
+
+                            // Main Heading ("ફરીથી આપનું સ્વાગત છે!")
+                            Text(
+                              strings.loginHeading,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 24.0,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.textNavy,
+                                letterSpacing: -0.4,
+                              ),
+                            ),
+                            const SizedBox(height: 6.0),
+
+                            // Subtitle
+                            Text(
+                              strings.loginSubheading,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 13.0,
+                                color: Color(0xFF475569),
+                                height: 1.35,
+                              ),
+                            ),
+                            const SizedBox(height: 24.0),
+
+                            _buildLoginForm(context, strings),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
+            ),
+    );
+  }
 
-              // 2. Scrollable Login Form
-              Expanded(
-                child: SingleChildScrollView(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  physics: const ClampingScrollPhysics(),
-                  padding: const EdgeInsets.symmetric(horizontal: 18.0),
-                  child: ResponsiveFormContainer(
-                    maxWidth: 480.0,
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          const SizedBox(height: 10.0),
+  Widget _buildDesktopLayout(BuildContext context, AppStrings strings) {
+    return DesktopCenteredCardShell(
+      splitInSingleCard: true,
+      splitMaxWidth: 980.0,
+      splitLeftFlex: 5,
+      splitRightFlex: 6,
+      sideShowcase: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFEEF2FF), Color(0xFFF8FAFC), Color(0xFFEDE9FE)],
+          ),
+        ),
+        padding: const EdgeInsets.fromLTRB(32.0, 28.0, 28.0, 24.0),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    size: 16.0,
+                    color: AppColors.textNavy,
+                  ),
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    side: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                ),
+                const SizedBox(width: 12.0),
+                const BrandLogoWidget(width: 44.0, height: 38.0),
+                const SizedBox(width: 8.0),
+                const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Panchayat',
+                      style: TextStyle(
+                        fontSize: 16.0,
+                        fontWeight: FontWeight.w800,
+                        height: 1.05,
+                        color: AppColors.textNavy,
+                      ),
+                    ),
+                    Text(
+                      'Post',
+                      style: TextStyle(
+                        fontSize: 15.0,
+                        fontWeight: FontWeight.w800,
+                        height: 1.05,
+                        color: AppColors.textNavy,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 22.0),
+            Column(
+              children: [
+                Text(
+                  strings.loginHeading,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 28.0,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textNavy,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+                const SizedBox(height: 8.0),
+                Text(
+                  strings.loginSubheading,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 14.0,
+                    color: Color(0xFF475569),
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20.0),
+            Image.asset(
+              AppAssets.loginHeroLaptop,
+              height: 205.0,
+              fit: BoxFit.contain,
+            ),
+          ],
+        ),
+      ),
+      child: Container(
+        color: Colors.white,
+        padding: const EdgeInsets.all(24.0),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Align(
+              alignment: Alignment.topRight,
+              child: AuthHeaderWidget(languagePillOnly: true),
+            ),
+            const SizedBox(height: 14.0),
+            ResponsiveFormContainer(
+              maxWidth: 480.0,
+              outerMargin: EdgeInsets.zero,
+              cardPadding: const EdgeInsets.symmetric(
+                horizontal: 24.0,
+                vertical: 20.0,
+              ),
+              child: _buildLoginForm(context, strings),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
-                          // Hero Illustration (Laptop surrounded by poster templates)
-                          Image.asset(
-                            AppAssets.loginHeroLaptop,
-                            height: 105.0,
-                            fit: BoxFit.contain,
-                          ),
-                          const SizedBox(height: 14.0),
-
-                          // Main Heading ("ફરીથી આપનું સ્વાગત છે!")
-                          Text(
-                            strings.loginHeading,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 24.0,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.textNavy,
-                              letterSpacing: -0.4,
-                            ),
-                          ),
-                          const SizedBox(height: 6.0),
-
-                          // Subtitle
-                          Text(
-                            strings.loginSubheading,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 13.0,
-                              color: Color(0xFF475569),
-                              height: 1.35,
-                            ),
-                          ),
-                          const SizedBox(height: 24.0),
+  Widget _buildLoginForm(BuildContext context, AppStrings strings) {
+    return Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
 
                           // Field 1: Mobile Number
                           AuthTextField(
@@ -544,14 +682,6 @@ class _LoginScreenState extends State<LoginScreen> {
                           const SizedBox(height: 8.0),
                         ],
                       ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+                    );
   }
 }

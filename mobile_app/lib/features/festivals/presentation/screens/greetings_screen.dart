@@ -58,6 +58,7 @@ class GreetingsScreen extends StatefulWidget {
 class _GreetingsScreenState extends State<GreetingsScreen> {
   late final http.Client _httpClient;
   bool _ownsHttpClient = false;
+  int _selectedDesktopTemplateIndex = 0;
   bool _isLoading = true;
   String _selectedGreetingId = '';
   List<_GreetingCategoryItem> _greetings = const [];
@@ -419,6 +420,366 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
     }
   }
 
+  FestivalItem _buildGreetingFestivalItem(
+    ({
+      String greetingId,
+      String title,
+      _GreetingImageItem image,
+      List<_GreetingImageItem> groupImages,
+    }) item,
+  ) {
+    final orderedImages = <_GreetingImageItem>[
+      item.image,
+      ...item.groupImages.where((u) => u.url != item.image.url),
+    ];
+    return FestivalItem(
+      id: 'greeting_${item.greetingId}',
+      greetingId: item.image.greetingId,
+      name: item.title,
+      nameGu: item.title,
+      nameHi: item.title,
+      dateDisplay: 'Greeting',
+      category: 'greetings',
+      categoryName: 'Greetings',
+      imageAsset: item.image.url,
+      isEditable: true,
+      templateCount: orderedImages.length,
+      posterTemplates: [
+        for (var i = 0; i < orderedImages.length; i++)
+          FestivalPosterTemplate(
+            id: orderedImages[i].imageId.isNotEmpty
+                ? 'greeting_${item.greetingId}_${orderedImages[i].imageId}'
+                : 'greeting_${item.greetingId}_$i',
+            title: item.title,
+            imageAsset: orderedImages[i].url,
+            regions: orderedImages[i].regions,
+            photoRegion: orderedImages[i].photoRegion,
+            greetingId: orderedImages[i].greetingId,
+            imageId: orderedImages[i].imageId,
+            imageWidth: orderedImages[i].imageWidth,
+            imageHeight: orderedImages[i].imageHeight,
+          ),
+      ],
+    );
+  }
+
+  Widget _buildDesktopGreetingsBody(
+    BuildContext context,
+    List<({
+      String greetingId,
+      String title,
+      _GreetingImageItem image,
+      List<_GreetingImageItem> groupImages,
+    })> templates,
+  ) {
+    final safeIdx = templates.isEmpty
+        ? 0
+        : _selectedDesktopTemplateIndex.clamp(0, templates.length - 1);
+    final selectedItem = templates.isNotEmpty ? templates[safeIdx] : null;
+
+    return DesktopStudioWorkspace(
+      controlsFirst: true,
+      useFloatingCards: true,
+      sidebarWidth: 480.0,
+      controlsPane: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16.0, 14.0, 16.0, 10.0),
+            child: Row(
+              children: [
+                if (Navigator.of(context).canPop()) ...[
+                  IconButton(
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    icon: const Icon(Icons.arrow_back_rounded, size: 20.0),
+                    tooltip: 'Back',
+                  ),
+                  const SizedBox(width: 4.0),
+                ],
+                const Expanded(
+                  child: Text(
+                    'Greetings',
+                    style: TextStyle(
+                      fontSize: 18.0,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textNavy,
+                    ),
+                  ),
+                ),
+                ElevatedButton.icon(
+                  onPressed: selectedItem == null
+                      ? null
+                      : () => Navigator.of(context).pushNamed(
+                            AppRoutes.festivalDetail,
+                            arguments: _buildGreetingFestivalItem(selectedItem),
+                          ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF6D28D9),
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18.0),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12.0,
+                      vertical: 8.0,
+                    ),
+                  ),
+                  icon: const Icon(Icons.download_rounded, size: 15.0),
+                  label: const Text(
+                    'Download',
+                    style: TextStyle(fontSize: 12.0, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                const SizedBox(width: 6.0),
+                OutlinedButton.icon(
+                  onPressed: selectedItem == null
+                      ? null
+                      : () => Navigator.of(context).pushNamed(
+                            AppRoutes.festivalDetail,
+                            arguments: _buildGreetingFestivalItem(selectedItem),
+                          ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF4F46E5),
+                    side: const BorderSide(color: Color(0xFFC7D2FE)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18.0),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10.0,
+                      vertical: 8.0,
+                    ),
+                  ),
+                  icon: const Icon(Icons.share_rounded, size: 15.0),
+                  label: const Text(
+                    'Share',
+                    style: TextStyle(fontSize: 12.0, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_greetings.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16.0, 2.0, 16.0, 10.0),
+              child: Wrap(
+                spacing: 8.0,
+                runSpacing: 8.0,
+                children: _greetings.map((category) {
+                  final id = category.id;
+                  final selected = _selectedGreetingId == id;
+                  return MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      onTap: () => setState(() {
+                        _selectedGreetingId = id;
+                        _selectedDesktopTemplateIndex = 0;
+                      }),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14.0,
+                          vertical: 7.0,
+                        ),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? const Color(0xFF6D28D9)
+                              : const Color(0xFFF3E8FF),
+                          borderRadius: BorderRadius.circular(20.0),
+                        ),
+                        child: Text(
+                          category.name,
+                          style: TextStyle(
+                            fontSize: 12.0,
+                            fontWeight: FontWeight.w700,
+                            color: selected
+                                ? Colors.white
+                                : const Color(0xFF4C1D95),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          Expanded(
+            child: templates.isEmpty
+                ? const Center(
+                    child: Text(
+                      'No greeting templates uploaded yet.',
+                      style: TextStyle(
+                        fontSize: 14.0,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  )
+                : GridView.builder(
+                    padding: const EdgeInsets.fromLTRB(16.0, 4.0, 16.0, 12.0),
+                    itemCount: templates.length,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 12.0,
+                          mainAxisSpacing: 12.0,
+                          childAspectRatio: 0.85,
+                        ),
+                    itemBuilder: (context, index) {
+                      final item = templates[index];
+                      final isSelected = index == safeIdx;
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(14.0),
+                        onTap: () => setState(
+                          () => _selectedDesktopTemplateIndex = index,
+                        ),
+                        onDoubleTap: () => Navigator.of(context).pushNamed(
+                          AppRoutes.festivalDetail,
+                          arguments: _buildGreetingFestivalItem(item),
+                        ),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(14.0),
+                            border: Border.all(
+                              color: isSelected
+                                  ? const Color(0xFF6D28D9)
+                                  : const Color(0xFFE2E8F0),
+                              width: isSelected ? 2.2 : 1.0,
+                            ),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12.0),
+                            child: Image.network(
+                              item.image.url,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => const Center(
+                                child: Icon(
+                                  Icons.image_not_supported_outlined,
+                                  color: Color(0xFF94A3B8),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 14.0),
+            child: SizedBox(
+              height: 46.0,
+              child: FilledButton.icon(
+                onPressed: selectedItem == null
+                    ? null
+                    : () => Navigator.of(context).pushNamed(
+                          AppRoutes.festivalDetail,
+                          arguments: _buildGreetingFestivalItem(selectedItem),
+                        ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF7C3AED),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14.0),
+                  ),
+                ),
+                icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
+                label: const Text(
+                  'Generate Design',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      canvasPane: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.visibility_outlined,
+                size: 18.0,
+                color: Color(0xFF4F46E5),
+              ),
+              const SizedBox(width: 8.0),
+              const Expanded(
+                child: Text(
+                  'Live Preview',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () =>
+                    setState(() => _selectedDesktopTemplateIndex = 0),
+                icon: const Icon(Icons.refresh_rounded, size: 16.0),
+                label: const Text(
+                  'Reset',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF4338CA),
+                  side: const BorderSide(color: Color(0xFFC7D2FE)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18.0),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12.0,
+                    vertical: 8.0,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12.0),
+          Expanded(
+            child: selectedItem == null
+                ? const Center(
+                    child: Text(
+                      'Select a greeting template to preview',
+                      style: TextStyle(
+                        fontSize: 14.0,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  )
+                : Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 460.0),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(18.0),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(18.0),
+                          child: Image.network(
+                            selectedItem.image.url,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) => const Center(
+                              child: Icon(
+                                Icons.image_not_supported_outlined,
+                                size: 48,
+                                color: Color(0xFF94A3B8),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final visibleGroups = _greetings
@@ -445,150 +806,183 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
       }
     }
 
+    final isDesktop = isDesktopViewport(context);
+
     return Scaffold(
-      backgroundColor: const Color(0xFFFCFCFD),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0.5,
-        foregroundColor: AppColors.textNavy,
-        title: const Text(
-          'Greetings',
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-        ),
-      ),
+      backgroundColor: const Color(0xFFF3F5FB),
+      appBar: isDesktop
+          ? null
+          : AppBar(
+              backgroundColor: Colors.white,
+              elevation: 0.5,
+              foregroundColor: AppColors.textNavy,
+              title: const Text(
+                'Greetings',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+              ),
+            ),
       body: DesktopNavigationShell(
         selectedIndex: -1,
-        body: _isLoading
-            ? const Center(child: CircularProgressIndicator())
+        activeRouteName: AppRoutes.greetings,
+        topBar: isDesktop
+            ? const DesktopTopHeaderBar(
+                title: 'Greetings',
+                subtitle: 'Daily wishes, quotes & community greeting templates',
+              )
+            : null,
+        body: isDesktop
+            ? (_isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : _buildDesktopGreetingsBody(context, templates))
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (_greetings.isNotEmpty)
-                    SizedBox(
-                      height: 52.0,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16.0,
-                          vertical: 8.0,
-                        ),
-                        itemCount: _greetings.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 8.0),
-                        itemBuilder: (context, index) {
-                          final category = _greetings[index];
-                          final id = category.id;
-                          final label = category.name;
-                          final selected = _selectedGreetingId == id;
-                          return GestureDetector(
-                            onTap: () =>
-                                setState(() => _selectedGreetingId = id),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14.0,
-                                vertical: 7.0,
-                              ),
-                              decoration: BoxDecoration(
-                                color: selected
-                                    ? const Color(0xFF6D28D9)
-                                    : const Color(0xFFF3E8FF),
-                                borderRadius: BorderRadius.circular(20.0),
-                              ),
-                              child: Text(
-                                label,
-                                style: TextStyle(
-                                  fontSize: 12.0,
-                                  fontWeight: FontWeight.w700,
-                                  color: selected
-                                      ? Colors.white
-                                      : const Color(0xFF4C1D95),
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
                   Expanded(
-                    child: templates.isEmpty
-                        ? const Center(
-                            child: Text(
-                              'No greeting templates uploaded yet.',
-                              style: TextStyle(
-                                fontSize: 14.0,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF64748B),
+                    child: _isLoading
+                        ? const Center(child: CircularProgressIndicator())
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                        if (_greetings.isNotEmpty)
+                          if (isDesktop)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                20.0,
+                                16.0,
+                                20.0,
+                                4.0,
+                              ),
+                              child: Wrap(
+                                spacing: 8.0,
+                                runSpacing: 8.0,
+                                children: _greetings.map((category) {
+                                  final id = category.id;
+                                  final selected = _selectedGreetingId == id;
+                                  return MouseRegion(
+                                    cursor: SystemMouseCursors.click,
+                                    child: GestureDetector(
+                                      onTap: () => setState(
+                                        () => _selectedGreetingId = id,
+                                      ),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 16.0,
+                                          vertical: 8.0,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: selected
+                                              ? const Color(0xFF6D28D9)
+                                              : const Color(0xFFF3E8FF),
+                                          borderRadius: BorderRadius.circular(
+                                            20.0,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          category.name,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: selected
+                                                ? Colors.white
+                                                : const Color(0xFF4C1D95),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            )
+                          else
+                            SizedBox(
+                              height: 52.0,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16.0,
+                                  vertical: 8.0,
+                                ),
+                                itemCount: _greetings.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 8.0),
+                                itemBuilder: (context, index) {
+                                  final category = _greetings[index];
+                                  final id = category.id;
+                                  final label = category.name;
+                                  final selected = _selectedGreetingId == id;
+                                  return GestureDetector(
+                                    onTap: () => setState(
+                                      () => _selectedGreetingId = id,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14.0,
+                                        vertical: 7.0,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: selected
+                                            ? const Color(0xFF6D28D9)
+                                            : const Color(0xFFF3E8FF),
+                                        borderRadius: BorderRadius.circular(
+                                          20.0,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        label,
+                                        style: TextStyle(
+                                          fontSize: 12.0,
+                                          fontWeight: FontWeight.w700,
+                                          color: selected
+                                              ? Colors.white
+                                              : const Color(0xFF4C1D95),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
                             ),
-                          )
-                        : GridView.builder(
-                            padding: const EdgeInsets.all(16.0),
-                            itemCount: templates.length,
-                            gridDelegate:
-                                SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: responsiveGridColumns(
-                                    context,
-                                    mobile: 2,
-                                    desktop: 4,
-                                    wideDesktop: 5,
+                        Expanded(
+                          child: templates.isEmpty
+                              ? const Center(
+                                  child: Text(
+                                    'No greeting templates uploaded yet.',
+                                    style: TextStyle(
+                                      fontSize: 14.0,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF64748B),
+                                    ),
                                   ),
-                                  crossAxisSpacing: 12.0,
-                                  mainAxisSpacing: 12.0,
-                                  childAspectRatio: 1.5 / 2.0,
-                                ),
+                                )
+                              : GridView.builder(
+                                  padding: EdgeInsets.all(
+                                    isDesktop ? 20.0 : 16.0,
+                                  ),
+                                  itemCount: templates.length,
+                                  gridDelegate:
+                                      SliverGridDelegateWithFixedCrossAxisCount(
+                                        crossAxisCount: responsiveGridColumns(
+                                          context,
+                                          mobile: 2,
+                                          desktop: 4,
+                                          wideDesktop: 5,
+                                        ),
+                                        crossAxisSpacing: isDesktop
+                                            ? 16.0
+                                            : 12.0,
+                                        mainAxisSpacing: isDesktop
+                                            ? 16.0
+                                            : 12.0,
+                                        childAspectRatio: 1.5 / 2.0,
+                                      ),
                             itemBuilder: (context, index) {
                               final item = templates[index];
                               return InkWell(
                                 borderRadius: BorderRadius.circular(16.0),
                                 onTap: () {
-                                  final orderedImages = <_GreetingImageItem>[
-                                    item.image,
-                                    ...item.groupImages.where(
-                                      (u) => u.url != item.image.url,
-                                    ),
-                                  ];
-                                  final festivalItem = FestivalItem(
-                                    id: 'greeting_${item.greetingId}',
-                                    greetingId: item.image.greetingId,
-                                    name: item.title,
-                                    nameGu: item.title,
-                                    nameHi: item.title,
-                                    dateDisplay: 'Greeting',
-                                    category: 'greetings',
-                                    categoryName: 'Greetings',
-                                    imageAsset: item.image.url,
-                                    isEditable: true,
-                                    templateCount: orderedImages.length,
-                                    posterTemplates: [
-                                      for (
-                                        var i = 0;
-                                        i < orderedImages.length;
-                                        i++
-                                      )
-                                        FestivalPosterTemplate(
-                                          id:
-                                              orderedImages[i]
-                                                  .imageId
-                                                  .isNotEmpty
-                                              ? 'greeting_${item.greetingId}_${orderedImages[i].imageId}'
-                                              : 'greeting_${item.greetingId}_$i',
-                                          title: item.title,
-                                          imageAsset: orderedImages[i].url,
-                                          regions: orderedImages[i].regions,
-                                          photoRegion:
-                                              orderedImages[i].photoRegion,
-                                          greetingId:
-                                              orderedImages[i].greetingId,
-                                          imageId: orderedImages[i].imageId,
-                                          imageWidth:
-                                              orderedImages[i].imageWidth,
-                                          imageHeight:
-                                              orderedImages[i].imageHeight,
-                                        ),
-                                    ],
-                                  );
                                   Navigator.of(context).pushNamed(
                                     AppRoutes.festivalDetail,
-                                    arguments: festivalItem,
+                                    arguments: _buildGreetingFestivalItem(item),
                                   );
                                 },
                                 child: Container(
@@ -616,6 +1010,9 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
                               );
                             },
                           ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),

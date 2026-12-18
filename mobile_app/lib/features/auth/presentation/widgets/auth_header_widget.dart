@@ -3,6 +3,7 @@ import 'package:panchayat_post/core/constants/app_colors.dart';
 import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/features/splash/presentation/widgets/brand_logo_widget.dart';
 
 /// Top header for Screen 03 Create Account:
@@ -14,20 +15,21 @@ class AuthHeaderWidget extends StatelessWidget {
     super.key,
     this.onBackPressed,
     this.showBackButton = true,
+    this.languagePillOnly = false,
   });
 
   final VoidCallback? onBackPressed;
   final bool showBackButton;
+  final bool languagePillOnly;
 
   void _showLanguageSelector(BuildContext context) {
     final localeCtrl = LocaleScope.of(context);
 
-    showModalBottomSheet<void>(
+    showAdaptiveModalSheet<void>(
       context: context,
+      isScrollControlled: false,
+      desktopMaxWidth: 440.0,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
-      ),
       builder: (sheetContext) {
         return SafeArea(
           child: Padding(
@@ -113,9 +115,57 @@ class AuthHeaderWidget extends StatelessWidget {
     );
   }
 
+  Widget _buildLanguagePill(BuildContext context, LocaleController localeCtrl) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(22.0),
+      elevation: 1.0,
+      shadowColor: Colors.black.withValues(alpha: 0.12),
+      child: InkWell(
+        onTap: () => _showLanguageSelector(context),
+        borderRadius: BorderRadius.circular(22.0),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22.0),
+            border: Border.all(color: const Color(0xFFE5E7EB), width: 1.0),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.language,
+                size: 15.0,
+                color: AppColors.textNavy,
+              ),
+              const SizedBox(width: 4.0),
+              Text(
+                localeCtrl.strings.languageName,
+                style: const TextStyle(
+                  fontSize: 13.0,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textNavy,
+                ),
+              ),
+              const SizedBox(width: 2.0),
+              const Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 17.0,
+                color: AppColors.textNavy,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final localeCtrl = LocaleScope.of(context);
+    if (languagePillOnly) {
+      return _buildLanguagePill(context, localeCtrl);
+    }
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
@@ -218,48 +268,7 @@ class AuthHeaderWidget extends StatelessWidget {
                     ),
 
                     // Right: Language Selector Pill
-                    Material(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(22.0),
-                      elevation: 1.0,
-                      shadowColor: Colors.black.withValues(alpha: 0.12),
-                      child: InkWell(
-                        onTap: () => _showLanguageSelector(context),
-                        borderRadius: BorderRadius.circular(22.0),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(22.0),
-                            border: Border.all(color: const Color(0xFFE5E7EB), width: 1.0),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.language,
-                                size: 15.0,
-                                color: AppColors.textNavy,
-                              ),
-                              const SizedBox(width: 4.0),
-                              Text(
-                                localeCtrl.strings.languageName,
-                                style: const TextStyle(
-                                  fontSize: 13.0,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textNavy,
-                                ),
-                              ),
-                              const SizedBox(width: 2.0),
-                              const Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                size: 17.0,
-                                color: AppColors.textNavy,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
+                    _buildLanguagePill(context, localeCtrl),
                   ],
                 ),
               ),

@@ -112,12 +112,11 @@ Future<void> showHelpSupportSheet(
       ? config.supportEmail
       : 'panchayatpost108@gmail.com';
 
-  await showModalBottomSheet<void>(
+  await showAdaptiveModalSheet<void>(
     context: context,
+    isScrollControlled: true,
+    desktopMaxWidth: 480.0,
     backgroundColor: Colors.white,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
-    ),
     builder: (ctx) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(24.0),
@@ -274,15 +273,14 @@ Future<void> showHelpSupportSheet(
   );
 }
 
-/// Opens the Buy Frames modal bottom sheet backed by `/api/app/config` or `/api/app/frame-store`.
+/// Opens the Buy Frames modal (dialog on desktop, bottom sheet on mobile) backed by `/api/app/config` or `/api/app/frame-store`.
 void showBuyFramesSheet(BuildContext context, {String? uniqueId}) {
-  showModalBottomSheet<void>(
+  showAdaptiveModalSheet<void>(
     context: context,
     isScrollControlled: true,
+    desktopMaxWidth: 940.0,
+    desktopHeightFactor: 0.86,
     backgroundColor: Colors.white,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
-    ),
     builder: (ctx) => BuyFramesSheet(uniqueId: uniqueId),
   );
 }
@@ -698,63 +696,126 @@ class _BuyFramesSheetState extends State<BuyFramesSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return DraggableScrollableSheet(
-      initialChildSize: 0.85,
-      maxChildSize: 0.95,
-      expand: false,
-      builder: (ctx, scrollCtrl) => Container(
-        decoration: const BoxDecoration(
+    final isDesktop = isDesktopViewport(context);
+
+    Widget buildContent(ScrollController? scrollCtrl) {
+      return Container(
+        decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: isDesktop
+              ? BorderRadius.circular(24)
+              : const BorderRadius.vertical(top: Radius.circular(24)),
         ),
         child: Column(
           children: [
-            const SizedBox(height: 10),
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFCBD5E1),
-                  borderRadius: BorderRadius.circular(2),
+            if (!isDesktop) ...[
+              const SizedBox(height: 10),
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 14),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _title,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w900,
-                            color: Color(0xFF1E293B),
-                          ),
-                        ),
-                        Text(
-                          _subtitle,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF64748B),
-                          ),
-                        ),
-                      ],
+              const SizedBox(height: 14),
+            ] else
+              const SizedBox(height: 18),
+            if (isDesktop)
+              Container(
+                margin: const EdgeInsets.fromLTRB(20, 16, 20, 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 14,
+                ),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFEFF6FF), Color(0xFFE0E7FF)],
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.shopping_cart_outlined,
+                        color: Color(0xFF2563EB),
+                        size: 24,
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _title,
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF1E293B),
+                            ),
+                          ),
+                          Text(
+                            _subtitle,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: Color(0xFF475569),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+              )
+            else ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _title,
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF1E293B),
+                            ),
+                          ),
+                          Text(
+                            _subtitle,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const Divider(height: 20),
+              const Divider(height: 20),
+            ],
             Expanded(
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
@@ -794,8 +855,13 @@ class _BuyFramesSheetState extends State<BuyFramesSheet> {
                             vertical: 4,
                           ),
                           gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: responsiveGridColumns(
+                              context,
+                              mobile: 2,
+                              desktop: 3,
+                              wideDesktop: 4,
+                            ),
                             crossAxisSpacing: 12,
                             mainAxisSpacing: 12,
                             childAspectRatio: 0.56,
@@ -1020,7 +1086,18 @@ class _BuyFramesSheetState extends State<BuyFramesSheet> {
             ),
           ],
         ),
-      ),
+      );
+    }
+
+    if (isDesktop) {
+      return buildContent(null);
+    }
+
+    return DraggableScrollableSheet(
+      initialChildSize: 0.85,
+      maxChildSize: 0.95,
+      expand: false,
+      builder: (ctx, scrollCtrl) => buildContent(scrollCtrl),
     );
   }
 }
