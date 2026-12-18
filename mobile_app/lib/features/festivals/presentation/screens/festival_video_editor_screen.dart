@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:panchayat_post/core/services/app_config_service.dart';
 import 'package:panchayat_post/core/widgets/responsive_layout.dart';
+import 'package:panchayat_post/features/auth/data/auth_service.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_profile.dart';
 import 'package:panchayat_post/features/editor/data/services/my_designs_archive_service.dart';
 import 'package:panchayat_post/features/editor/data/services/poster_export_service.dart';
@@ -71,19 +72,56 @@ class _FestivalVideoEditorScreenState extends State<FestivalVideoEditorScreen> {
       ValueNotifier<PosterPhotoTransform>(const PosterPhotoTransform());
   final ValueNotifier<int> _framePointerCountNotifier = ValueNotifier<int>(0);
   int _framePointerCount = 0;
+  UserProfile? _activeUser;
 
   @override
   void initState() {
     super.initState();
     _exportService = widget.exportService ?? PosterExportService();
-    PosterFrames.loadPersonalFramesFromUser(widget.user);
+    _activeUser = widget.user;
+    if (_activeUser != null) {
+      PosterFrames.loadPersonalFramesFromUser(_activeUser);
+    }
     _selectedFrameId = _resolveInitialFrameId();
     if (!widget.skipVideoInitForTest) {
+      _loadUserProfileIfNeeded();
       _loadRemoteFramesIfNeeded();
       _initVideo();
     } else {
       _isInitializing = false;
     }
+  }
+
+  Future<void> _loadUserProfileIfNeeded() async {
+    try {
+      final auth = AuthService();
+      if (_activeUser == null) {
+        final local = await auth.getCurrentUser(refreshRemote: false);
+        if (local != null && mounted) {
+          PosterFrames.loadPersonalFramesFromUser(local);
+          final resolved = _resolveInitialFrameId();
+          setState(() {
+            _activeUser = local;
+            if (_selectedFrameId == 'admin_kesariya' &&
+                resolved != _selectedFrameId) {
+              _selectedFrameId = resolved;
+            }
+          });
+        }
+      }
+      final remote = await auth.getCurrentUser(refreshRemote: true);
+      if (remote != null && mounted) {
+        PosterFrames.loadPersonalFramesFromUser(remote);
+        final resolved = _resolveInitialFrameId();
+        setState(() {
+          _activeUser = remote;
+          if (_selectedFrameId == 'admin_kesariya' &&
+              resolved != _selectedFrameId) {
+            _selectedFrameId = resolved;
+          }
+        });
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadRemoteFramesIfNeeded() async {
@@ -277,7 +315,7 @@ class _FestivalVideoEditorScreenState extends State<FestivalVideoEditorScreen> {
       MyDesignsArchiveService.instance.setPendingExportMetadata(
         title: widget.title,
         category: 'Festival Video',
-        userId: widget.user?.userId,
+        userId: _activeUser?.userId,
       );
       await _exportService.downloadOrSaveVideo(
         videoUrl: widget.videoUrl,
@@ -337,7 +375,7 @@ class _FestivalVideoEditorScreenState extends State<FestivalVideoEditorScreen> {
       MyDesignsArchiveService.instance.setPendingExportMetadata(
         title: widget.title,
         category: 'Festival Video',
-        userId: widget.user?.userId,
+        userId: _activeUser?.userId,
       );
       await _exportService.exportAndShareVideo(
         videoUrl: widget.videoUrl,
@@ -698,7 +736,7 @@ class _FestivalVideoEditorScreenState extends State<FestivalVideoEditorScreen> {
                                 borderRadius: BorderRadius.circular(7.0),
                                 child: FrameThumbnailPreview(
                                   frame: f,
-                                  user: widget.user,
+                                  user: _activeUser,
                                 ),
                               ),
                             ),
@@ -892,7 +930,7 @@ class _FestivalVideoEditorScreenState extends State<FestivalVideoEditorScreen> {
             maxHeight: frameCanvasH,
             child: PosterFrameOverlay(
               frameId: frame.id,
-              user: widget.user,
+              user: _activeUser,
               w: canvasWidth,
               h: frameCanvasH,
               photoTransform: _photoTransform,
@@ -928,7 +966,7 @@ class _FestivalVideoEditorScreenState extends State<FestivalVideoEditorScreen> {
       height: captureHeight,
       child: PosterFrameOverlay(
         frameId: frame.id,
-        user: widget.user,
+        user: _activeUser,
         w: canvasWidth,
         h: overlayVirtualH,
         photoTransform: _photoTransform,
