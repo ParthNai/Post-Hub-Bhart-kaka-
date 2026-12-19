@@ -2026,11 +2026,13 @@ class _ArchivedVideoPlayerWidgetState
     return Stack(
       alignment: Alignment.center,
       children: [
-        AspectRatio(
-          aspectRatio: _controller!.value.aspectRatio > 0
-              ? _controller!.value.aspectRatio
-              : 9 / 16,
-          child: VideoPlayer(_controller!),
+        IgnorePointer(
+          child: AspectRatio(
+            aspectRatio: _controller!.value.aspectRatio > 0
+                ? _controller!.value.aspectRatio
+                : 9 / 16,
+            child: VideoPlayer(_controller!),
+          ),
         ),
         IconButton(
           iconSize: 48.0,

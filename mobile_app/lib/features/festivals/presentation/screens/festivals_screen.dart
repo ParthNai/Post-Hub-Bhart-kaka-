@@ -1874,10 +1874,12 @@ class _FestivalsScreenState extends State<FestivalsScreen>
     final resolvedTileWidth = hasLabel ? tileWidth : circleSize;
     final innerImageSize = (circleSize - 9.0).clamp(40.0, 140.0);
 
-    return InkWell(
-      borderRadius: BorderRadius.circular(14.0),
-      onTap: onTap,
-      child: SizedBox(
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14.0),
+        onTap: onTap,
+        child: SizedBox(
         width: resolvedTileWidth,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1946,6 +1948,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
           ],
         ),
       ),
+      ),
     );
   }
 
@@ -1965,10 +1968,12 @@ class _FestivalsScreenState extends State<FestivalsScreen>
     final innerImageWidth = (tileSize - 6.0).clamp(40.0, 220.0);
     final innerImageHeight = (resolvedTileHeight - 6.0).clamp(50.0, 280.0);
 
-    return InkWell(
-      borderRadius: BorderRadius.circular(14.0),
-      onTap: onTap,
-      child: SizedBox(
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14.0),
+        onTap: onTap,
+        child: SizedBox(
         width: resolvedTileWidth,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2037,6 +2042,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
             ],
           ],
         ),
+      ),
       ),
     );
   }
@@ -3744,10 +3750,12 @@ class _AutoPlayVideoThumbnailState extends State<_AutoPlayVideoThumbnail> {
       return Stack(
         fit: StackFit.expand,
         children: [
-          FittedBox(
-            fit: BoxFit.cover,
-            clipBehavior: Clip.hardEdge,
-            child: SizedBox(width: w, height: h, child: VideoPlayer(ctrl)),
+          IgnorePointer(
+            child: FittedBox(
+              fit: BoxFit.cover,
+              clipBehavior: Clip.hardEdge,
+              child: SizedBox(width: w, height: h, child: VideoPlayer(ctrl)),
+            ),
           ),
           Positioned(
             right: widget.compact ? 3 : 6,

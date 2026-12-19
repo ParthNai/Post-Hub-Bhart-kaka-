@@ -24,14 +24,20 @@
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="panchayat_post">
+  <meta name="apple-mobile-web-app-title" content="Panchayat Post">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>panchayat_post</title>
+  <title>Panchayat Post</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    /* Ensure inline Web video thumbnails never swallow Flutter InkWell/GestureDetector taps */
+    flt-platform-view video {
+      pointer-events: none !important;
+    }
+  </style>
 </head>
 <body>
   <!--
