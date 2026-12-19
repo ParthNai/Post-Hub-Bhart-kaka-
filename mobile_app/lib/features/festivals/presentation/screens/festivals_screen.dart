@@ -66,6 +66,14 @@ class _HomeCategoryItemData {
 
 class _FestivalsScreenState extends State<FestivalsScreen>
     with WidgetsBindingObserver {
+  // Static memory cache so returning to Home renders on frame 0 without flicker/lag.
+  static List<Map<String, String>> _memHeroSliders = const [];
+  static List<HomeSubcategorySection> _memSubcategorySections = const [];
+  static List<HomeGreetingSection> _memHomeGreetings = const [];
+  static bool _memShowHomeGreetingsFirst = false;
+  static bool _memExploreBlocked = false;
+  static List<FestivalItem> _memAdminFestivals = const [];
+
   late final AuthService _authService;
   late final FestivalService _festivalService;
 
@@ -88,12 +96,27 @@ class _FestivalsScreenState extends State<FestivalsScreen>
   bool _showHomeGreetingsFirst = false;
   List<FestivalItem> _adminFestivals = const [];
 
+  bool get _allowMemoryCache =>
+      widget.festivalService == null && widget.homeContentService == null;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _authService = widget.authService ?? AuthService();
     _festivalService = widget.festivalService ?? FestivalService();
+    if (_allowMemoryCache &&
+        (_memHeroSliders.isNotEmpty ||
+            _memAdminFestivals.isNotEmpty ||
+            _memSubcategorySections.isNotEmpty ||
+            _memHomeGreetings.isNotEmpty)) {
+      _heroSliders = _memHeroSliders;
+      _homeSubcategorySections = _memSubcategorySections;
+      _homeGreetings = _memHomeGreetings;
+      _showHomeGreetingsFirst = _memShowHomeGreetingsFirst;
+      _exploreBlocked = _memExploreBlocked;
+      _adminFestivals = _memAdminFestivals;
+    }
     _loadUserProfile();
     _loadAdminFestivals();
     _startHeroAutoScroll();
@@ -116,46 +139,12 @@ class _FestivalsScreenState extends State<FestivalsScreen>
     }
   }
 
-  Future<void> _loadAdminFestivals() async {
-    await AppConfigService.instance.refreshConfig();
-
-    List<Map<String, dynamic>> slidersRaw = const [];
-    List<FestivalItem> festivals = const [];
-    HomeExploreContent? homeContent;
-    bool exploreBlocked = false;
-
-    await Future.wait([
-      AppConfigService.instance
-          .fetchAdminSliders()
-          .then((value) => slidersRaw = value)
-          .catchError((_) => const <Map<String, dynamic>>[]),
-      _festivalService
-          .fetchAdminFestivals()
-          .then((value) => festivals = value)
-          .catchError((_) => const <FestivalItem>[]),
-      (widget.homeContentService ??
-              HomeContentService(sessionService: SessionService()))
-          .load()
-          .then<void>((value) {
-            homeContent = value;
-            exploreBlocked = value.blocked;
-            if (mounted) {
-              setState(() {
-                _exploreBlocked = exploreBlocked;
-                _homeSubcategorySections = exploreBlocked
-                    ? const []
-                    : value.subcategories;
-                _homeGreetings = exploreBlocked
-                    ? const []
-                    : value.homeGreetings;
-                _showHomeGreetingsFirst =
-                    !exploreBlocked && value.showHomeGreetingsFirst;
-              });
-            }
-          })
-          .catchError((_) {}),
-    ]);
-
+  void _applyAdminExploreData({
+    required List<Map<String, dynamic>> slidersRaw,
+    required List<FestivalItem> festivals,
+    required HomeExploreContent? homeContent,
+    required bool exploreBlocked,
+  }) {
     final mappedSliders = <Map<String, String>>[];
     final remoteConfig = AppConfigService.instance.config;
     final configHeroList = <String>[
@@ -212,22 +201,22 @@ class _FestivalsScreenState extends State<FestivalsScreen>
 
     final List<HomeSubcategorySection> subcategorySections =
         (!exploreBlocked && homeContent != null)
-        ? homeContent!.subcategories
+        ? homeContent.subcategories
         : const [];
     final List<HomeGreetingSection> homeGreetings =
         (!exploreBlocked && homeContent != null)
-        ? homeContent!.homeGreetings
+        ? homeContent.homeGreetings
         : const [];
     final bool showHomeGreetingsFirst = (!exploreBlocked && homeContent != null)
-        ? homeContent!.showHomeGreetingsFirst
+        ? homeContent.showHomeGreetingsFirst
         : false;
 
     // Prepend active landscape Festival Hero Ads from GET /api/explore data.heroAds
     if (!exploreBlocked &&
         homeContent != null &&
-        homeContent!.heroAds.isNotEmpty) {
+        homeContent.heroAds.isNotEmpty) {
       final adSlides = <Map<String, String>>[];
-      for (final ad in homeContent!.heroAds) {
+      for (final ad in homeContent.heroAds) {
         if (ad.imageUrl.isEmpty) continue;
         mappedSliders.removeWhere((s) => s['imageUrl'] == ad.imageUrl);
         adSlides.add({
@@ -242,6 +231,15 @@ class _FestivalsScreenState extends State<FestivalsScreen>
       mappedSliders.insertAll(0, adSlides);
     }
 
+    if (_allowMemoryCache) {
+      _memHeroSliders = mappedSliders;
+      _memSubcategorySections = subcategorySections;
+      _memHomeGreetings = homeGreetings;
+      _memShowHomeGreetingsFirst = showHomeGreetingsFirst;
+      _memExploreBlocked = exploreBlocked;
+      _memAdminFestivals = festivals;
+    }
+
     if (mounted) {
       setState(() {
         _heroSliders = mappedSliders;
@@ -252,6 +250,78 @@ class _FestivalsScreenState extends State<FestivalsScreen>
         _adminFestivals = festivals;
       });
     }
+  }
+
+  Future<void> _loadAdminFestivals() async {
+    final homeSvc =
+        widget.homeContentService ??
+        HomeContentService(sessionService: SessionService());
+
+    // 1. Instant local cache hydration (<5ms from SharedPreferences) before network calls.
+    if (_allowMemoryCache &&
+        _heroSliders.isEmpty &&
+        _adminFestivals.isEmpty &&
+        _homeSubcategorySections.isEmpty) {
+      List<Map<String, dynamic>> cachedSliders = const [];
+      List<FestivalItem> cachedFestivals = const [];
+      HomeExploreContent? cachedHome;
+      await Future.wait([
+        AppConfigService.instance
+            .getCachedAdminSliders()
+            .then((v) => cachedSliders = v)
+            .catchError((_) => const <Map<String, dynamic>>[]),
+        _festivalService
+            .loadCachedAdminFestivals()
+            .then((v) => cachedFestivals = v)
+            .catchError((_) => const <FestivalItem>[]),
+        homeSvc
+            .loadCached()
+            .then<void>((v) => cachedHome = v)
+            .catchError((_) {}),
+      ]);
+      if (cachedSliders.isNotEmpty ||
+          cachedFestivals.isNotEmpty ||
+          cachedHome != null) {
+        _applyAdminExploreData(
+          slidersRaw: cachedSliders,
+          festivals: cachedFestivals,
+          homeContent: cachedHome,
+          exploreBlocked: cachedHome?.blocked ?? false,
+        );
+      }
+    }
+
+    // 2. Refresh all remote endpoints in parallel (do not stall behind refreshConfig).
+    List<Map<String, dynamic>> slidersRaw = const [];
+    List<FestivalItem> festivals = const [];
+    HomeExploreContent? homeContent;
+    bool exploreBlocked = false;
+
+    await Future.wait([
+      AppConfigService.instance.refreshConfig().catchError((_) => false),
+      AppConfigService.instance
+          .fetchAdminSliders()
+          .then((value) => slidersRaw = value)
+          .catchError((_) => const <Map<String, dynamic>>[]),
+      _festivalService
+          .fetchAdminFestivals()
+          .then((value) => festivals = value)
+          .catchError((_) => const <FestivalItem>[]),
+      homeSvc
+          .load()
+          .then<void>((value) {
+            homeContent = value;
+            exploreBlocked = value.blocked;
+          })
+          .catchError((_) {}),
+    ]);
+
+    _applyAdminExploreData(
+      slidersRaw: slidersRaw,
+      festivals: festivals,
+      homeContent: homeContent,
+      exploreBlocked: exploreBlocked,
+    );
   }
 
   void _startHeroAutoScroll() {
@@ -2584,51 +2654,37 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                     ),
                     child: GestureDetector(
                       onTap: () => _onHeroSlideTapped(slider),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(22.0),
-                          color: const Color(0xFFFFFBF2),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.06),
-                              blurRadius: 14,
-                              offset: const Offset(0, 5),
+                      child: RepaintBoundary(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(22.0),
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [Color(0xFFFFFDF7), Color(0xFFF3F5FB)],
                             ),
-                          ],
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            // Subtle ambient backdrop so wide cards feel edge-to-edge without cropping the banner
-                            Opacity(
-                              opacity: 0.16,
-                              child: Image.network(
-                                imageUrl,
-                                width: double.infinity,
-                                height: double.infinity,
-                                fit: BoxFit.cover,
-                                gaplessPlayback: true,
-                                errorBuilder: (_, _, _) =>
-                                    const SizedBox.shrink(),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.05),
+                                blurRadius: 10,
+                                offset: const Offset(0, 4),
                               ),
+                            ],
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Center(
+                            child: Image.network(
+                              imageUrl,
+                              width: double.infinity,
+                              height: double.infinity,
+                              fit: BoxFit.contain,
+                              cacheWidth: isDesktop ? 960 : 720,
+                              gaplessPlayback: true,
+                              errorBuilder: (_, _, _) =>
+                                  const SizedBox.shrink(),
                             ),
-                            Container(
-                              color: Colors.white.withValues(alpha: 0.35),
-                            ),
-                            Center(
-                              child: Image.network(
-                                imageUrl,
-                                width: double.infinity,
-                                height: double.infinity,
-                                fit: BoxFit.contain,
-                                gaplessPlayback: true,
-                                errorBuilder: (_, _, _) =>
-                                    const SizedBox.shrink(),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                     ),

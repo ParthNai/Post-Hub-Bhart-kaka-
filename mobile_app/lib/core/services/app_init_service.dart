@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:panchayat_post/features/auth/data/auth_service.dart';
+import 'package:panchayat_post/features/home/data/home_content_service.dart';
 import '../localization/locale_controller.dart';
 import 'app_config_service.dart';
 import 'firebase_notification_service.dart';
@@ -88,6 +89,16 @@ class AppInitService {
         unawaited(
           FirebaseNotificationService.instance.syncDeviceTokenWithBackend(),
         );
+        if (authService == null) {
+          unawaited(AppConfigService.instance.fetchAdminSliders());
+          unawaited(AppConfigService.instance.fetchAdminFestivals());
+          unawaited(
+            HomeContentService(sessionService: _sessionService).load().then<void>(
+              (_) {},
+              onError: (_) {},
+            ),
+          );
+        }
       }
     } catch (e, stack) {
       debugPrint('App initialization error: $e\n$stack');

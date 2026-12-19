@@ -8,6 +8,7 @@ import 'package:panchayat_post/core/services/app_config_service.dart';
 import 'package:panchayat_post/core/services/session_service.dart';
 import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/features/festivals/domain/models/festival_item.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _GreetingImageItem {
   const _GreetingImageItem({
@@ -56,6 +57,7 @@ class GreetingsScreen extends StatefulWidget {
 }
 
 class _GreetingsScreenState extends State<GreetingsScreen> {
+  static final Map<String, List<_GreetingCategoryItem>> _memoryCache = {};
   late final http.Client _httpClient;
   bool _ownsHttpClient = false;
   int _selectedDesktopTemplateIndex = 0;
@@ -363,12 +365,79 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
     );
   }
 
+  void _applyLoadedGreetings(List<_GreetingCategoryItem> loaded) {
+    if (!mounted) return;
+    setState(() {
+      _greetings = loaded;
+      if (loaded.isNotEmpty &&
+          !loaded.any((g) => g.id == _selectedGreetingId)) {
+        final nonEmpty = loaded.where((g) => g.images.isNotEmpty);
+        _selectedGreetingId =
+            nonEmpty.isNotEmpty ? nonEmpty.first.id : loaded.first.id;
+      }
+      _isLoading = false;
+    });
+  }
+
   Future<void> _loadGreetings() async {
+    final base = AppConfigService.instance.serverBaseUrl.replaceAll(
+      RegExp(r'/+$'),
+      '',
+    );
+    final useCache = widget.httpClient == null;
+    if (useCache) {
+      final cachedMem = _memoryCache[base];
+      if (cachedMem != null && cachedMem.isNotEmpty) {
+        _applyLoadedGreetings(cachedMem);
+      } else {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final rawCached = prefs.getString('posthub_greetings_cache_$base');
+          if (rawCached != null && rawCached.isNotEmpty) {
+            final list = jsonDecode(rawCached);
+            if (list is List) {
+              final restored = list
+                  .whereType<Map>()
+                  .map((m) {
+                    final imgs = (m['images'] as List? ?? const [])
+                        .whereType<Map>()
+                        .map(
+                          (im) => _GreetingImageItem(
+                            url: im['url']?.toString() ?? '',
+                            greetingId: im['greetingId']?.toString() ?? '',
+                            imageId: im['imageId']?.toString() ?? '',
+                            regions: im['regions'] as List<dynamic>?,
+                            photoRegion: im['photoRegion'] is Map
+                                ? Map<String, dynamic>.from(
+                                    im['photoRegion'] as Map,
+                                  )
+                                : null,
+                            imageWidth: (im['imageWidth'] as num?)?.toDouble(),
+                            imageHeight:
+                                (im['imageHeight'] as num?)?.toDouble(),
+                          ),
+                        )
+                        .where((im) => im.url.isNotEmpty)
+                        .toList();
+                    return _GreetingCategoryItem(
+                      id: m['id']?.toString() ?? '',
+                      name: m['name']?.toString() ?? '',
+                      images: imgs,
+                    );
+                  })
+                  .where((c) => c.id.isNotEmpty && c.name.isNotEmpty)
+                  .toList();
+              if (restored.isNotEmpty) {
+                _memoryCache[base] = restored;
+                _applyLoadedGreetings(restored);
+              }
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
     try {
-      final base = AppConfigService.instance.serverBaseUrl.replaceAll(
-        RegExp(r'/+$'),
-        '',
-      );
       final res = await _httpClient
           .get(
             Uri.parse('$base/adminapi/greetings'),
@@ -382,34 +451,67 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
             ? decoded['data'] as List
             : const [];
 
-        final loaded = <_GreetingCategoryItem>[];
+        final entries = <({String id, String name})>[];
         for (final raw in list) {
           if (raw is! Map) continue;
           final id = (raw['id'] ?? raw['_id'] ?? '').toString();
           final name = (raw['greetingName'] ?? '').toString().trim();
-          if (id.isEmpty || name.isEmpty) continue;
-
-          final rawCards = await _getGreetingCards(base, id);
-          final builtItems = await Future.wait(
-            rawCards.map((card) => _buildGreetingImageItem(base, id, card)),
-          );
-          final images = builtItems.whereType<_GreetingImageItem>().toList();
-          loaded.add(_GreetingCategoryItem(id: id, name: name, images: images));
+          if (id.isNotEmpty && name.isNotEmpty) {
+            entries.add((id: id, name: name));
+          }
         }
 
-        if (mounted) {
-          setState(() {
-            _greetings = loaded;
-            if (loaded.isNotEmpty &&
-                !loaded.any((g) => g.id == _selectedGreetingId)) {
-              final nonEmpty = loaded.where((g) => g.images.isNotEmpty);
-              _selectedGreetingId = nonEmpty.isNotEmpty
-                  ? nonEmpty.first.id
-                  : loaded.first.id;
-            }
-            _isLoading = false;
-          });
+        // Fetch all greeting category card lists in parallel instead of sequentially.
+        final loaded = await Future.wait(
+          entries.map((entry) async {
+            final rawCards = await _getGreetingCards(base, entry.id);
+            final builtItems = await Future.wait(
+              rawCards.map(
+                (card) => _buildGreetingImageItem(base, entry.id, card),
+              ),
+            );
+            final images = builtItems.whereType<_GreetingImageItem>().toList();
+            return _GreetingCategoryItem(
+              id: entry.id,
+              name: entry.name,
+              images: images,
+            );
+          }),
+        );
+
+        if (useCache) {
+          _memoryCache[base] = loaded;
+          try {
+            final prefs = await SharedPreferences.getInstance();
+            final serialized = loaded
+                .map(
+                  (c) => {
+                    'id': c.id,
+                    'name': c.name,
+                    'images': c.images
+                        .map(
+                          (im) => {
+                            'url': im.url,
+                            'greetingId': im.greetingId,
+                            'imageId': im.imageId,
+                            'regions': im.regions,
+                            'photoRegion': im.photoRegion,
+                            'imageWidth': im.imageWidth,
+                            'imageHeight': im.imageHeight,
+                          },
+                        )
+                        .toList(),
+                  },
+                )
+                .toList();
+            await prefs.setString(
+              'posthub_greetings_cache_$base',
+              jsonEncode(serialized),
+            );
+          } catch (_) {}
         }
+
+        _applyLoadedGreetings(loaded);
         return;
       }
     } catch (e) {
@@ -652,6 +754,7 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
                             child: Image.network(
                               item.image.url,
                               fit: BoxFit.cover,
+                              cacheWidth: 420,
                               errorBuilder: (_, _, _) => const Center(
                                 child: Icon(
                                   Icons.image_not_supported_outlined,
@@ -762,6 +865,7 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
                           child: Image.network(
                             selectedItem.image.url,
                             fit: BoxFit.contain,
+                            cacheWidth: 720,
                             errorBuilder: (_, _, _) => const Center(
                               child: Icon(
                                 Icons.image_not_supported_outlined,

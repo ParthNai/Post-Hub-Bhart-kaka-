@@ -6,6 +6,7 @@ import 'package:panchayat_post/core/services/app_config_service.dart';
 import 'package:panchayat_post/core/services/session_service.dart';
 import 'package:panchayat_post/features/festivals/domain/models/festival_item.dart';
 import 'package:panchayat_post/features/subscription/data/subscription_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class HomeContentException implements Exception {
   const HomeContentException(this.message);
@@ -28,6 +29,35 @@ class HomeContentService {
   final bool _ownsClient;
   final bool _cacheResponses;
 
+  Future<HomeExploreContent?> loadCached() async {
+    if (!_cacheResponses) return null;
+    final userId = await sessionService.getUserId();
+    final baseUrl = AppConfigService.instance.serverBaseUrl.replaceAll(
+      RegExp(r'/+$'),
+      '',
+    );
+    final cacheKey = '$baseUrl:${userId ?? ''}';
+    final mem = _memoryCache[cacheKey];
+    if (mem != null) return mem.content;
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('posthub_explore_cache_$cacheKey');
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) {
+          final content = HomeExploreContent.fromApiResponse(decoded);
+          _memoryCache[cacheKey] = _HomeContentCacheEntry(
+            cachedAt: DateTime.fromMillisecondsSinceEpoch(0),
+            content: content,
+          );
+          return content;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<HomeExploreContent> load({bool forceRefresh = false}) async {
     final token = await sessionService.getAuthToken();
     final userId = await sessionService.getUserId();
@@ -41,7 +71,7 @@ class HomeContentService {
         _cacheResponses &&
         cached != null &&
         DateTime.now().difference(cached.cachedAt) <
-            const Duration(seconds: 30)) {
+            const Duration(minutes: 3)) {
       return cached.content;
     }
 
@@ -55,7 +85,7 @@ class HomeContentService {
     try {
       response = await _httpClient
           .get(uri, headers: headers)
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 12));
     } on TimeoutException {
       throw const HomeContentException(
         'The admin content request timed out. Check your connection and try again.',
@@ -95,6 +125,15 @@ class HomeContentService {
           cachedAt: DateTime.now(),
           content: content,
         );
+        unawaited(() async {
+          try {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString(
+              'posthub_explore_cache_$cacheKey',
+              response.body,
+            );
+          } catch (_) {}
+        }());
       }
       return content;
     } on FormatException catch (error) {

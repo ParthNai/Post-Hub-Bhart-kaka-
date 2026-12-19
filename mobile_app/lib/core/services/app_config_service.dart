@@ -363,6 +363,38 @@ class AppConfigService {
     return bases.toList();
   }
 
+  /// Reads persisted admin list from SharedPreferences synchronously/fast for instant startup.
+  Future<List<Map<String, dynamic>>> getCachedAdminList(String cacheKey) async {
+    final key = '${serverBaseUrl}_$cacheKey';
+    final mem = _adminListCache[key];
+    if (mem != null && mem.items.isNotEmpty) {
+      return mem.items.map((item) => Map<String, dynamic>.from(item)).toList();
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('posthub_admin_cache_$cacheKey');
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          final items = decoded
+              .whereType<Map>()
+              .map((m) => Map<String, dynamic>.from(m))
+              .toList();
+          if (items.isNotEmpty) {
+            _adminListCache[key] = _AdminListCacheEntry(
+              cachedAt: DateTime.fromMillisecondsSinceEpoch(0),
+              items: items,
+            );
+            return items
+                .map((item) => Map<String, dynamic>.from(item))
+                .toList();
+          }
+        }
+      }
+    } catch (_) {}
+    return const [];
+  }
+
   Future<List<Map<String, dynamic>>> _fetchAdminList(
     String cacheKey,
     List<String> endpoints,
@@ -371,7 +403,7 @@ class AppConfigService {
     final cached = _adminListCache[key];
     if (cached != null &&
         DateTime.now().difference(cached.cachedAt) <
-            const Duration(seconds: 30)) {
+            const Duration(minutes: 3)) {
       return cached.items
           .map((item) => Map<String, dynamic>.from(item))
           .toList();
@@ -385,7 +417,7 @@ class AppConfigService {
                 Uri.parse('$base$endpoint'),
                 headers: const {'Accept': 'application/json'},
               )
-              .timeout(const Duration(milliseconds: 2500));
+              .timeout(const Duration(milliseconds: 2200));
 
           if (response.statusCode == 200) {
             final decoded = jsonDecode(response.body);
@@ -402,6 +434,15 @@ class AppConfigService {
               cachedAt: DateTime.now(),
               items: items,
             );
+            unawaited(() async {
+              try {
+                final prefs = await SharedPreferences.getInstance();
+                await prefs.setString(
+                  'posthub_admin_cache_$cacheKey',
+                  jsonEncode(items),
+                );
+              } catch (_) {}
+            }());
             return items
                 .map((item) => Map<String, dynamic>.from(item))
                 .toList();
@@ -409,8 +450,17 @@ class AppConfigService {
         } catch (_) {}
       }
     }
-    return const [];
+    return cached?.items
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList() ??
+        const [];
   }
+
+  Future<List<Map<String, dynamic>>> getCachedAdminFestivals() =>
+      getCachedAdminList('festivals');
+
+  Future<List<Map<String, dynamic>>> getCachedAdminSliders() =>
+      getCachedAdminList('sliders');
 
   /// Fetches live festivals uploaded in the Admin Panel (/adminapi/festivals).
   Future<List<Map<String, dynamic>>> fetchAdminFestivals() async {
