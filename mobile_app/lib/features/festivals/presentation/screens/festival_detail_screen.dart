@@ -2,10 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:panchayat_post/core/constants/app_assets.dart';
 import 'package:panchayat_post/core/widgets/panchayat_bottom_nav.dart';
 import 'package:panchayat_post/core/widgets/responsive_layout.dart';
@@ -70,6 +71,9 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
   final Map<String, String> _greetingCutoutPhotosByTemplate = {};
   final Map<String, Map<String, dynamic>> _greetingTemplateDetails = {};
   final ValueNotifier<int> _dataRevision = ValueNotifier<int>(0);
+  static final Map<String, Map<String, dynamic>> _fullCategoryMemoryCache = {};
+  static const String _fullCategoryPrefsPrefix = 'posthub_detail_cat_cache_';
+
   bool _didLoadFrames = false;
   bool _didLoadFullCategoryTemplates = false;
   bool _didLoadHeroFestival = false;
@@ -384,10 +388,184 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
     _loadUserProfile();
   }
 
+  bool _applyCategoryTemplatesJson(
+    Map<String, dynamic> decoded,
+    String subCatId,
+    String greetingId,
+  ) {
+    final rawData = decoded['data'];
+    final rawEntries = <({dynamic entry, bool forceVideo})>[];
+    if (rawData is List) {
+      for (final e in rawData) {
+        rawEntries.add((entry: e, forceVideo: false));
+      }
+    } else if (rawData is Map) {
+      if (rawData['images'] is List) {
+        for (final e in rawData['images'] as List) {
+          rawEntries.add((entry: e, forceVideo: false));
+        }
+      }
+      if (rawData['videos'] is List) {
+        for (final e in rawData['videos'] as List) {
+          rawEntries.add((entry: e, forceVideo: true));
+        }
+      }
+      if (rawData['subcategoryVideos'] is List) {
+        for (final e in rawData['subcategoryVideos'] as List) {
+          rawEntries.add((entry: e, forceVideo: true));
+        }
+      }
+    }
+    if (rawEntries.isEmpty && decoded['images'] is List) {
+      for (final e in decoded['images'] as List) {
+        rawEntries.add((entry: e, forceVideo: false));
+      }
+    }
+    if (decoded['videos'] is List) {
+      for (final e in decoded['videos'] as List) {
+        rawEntries.add((entry: e, forceVideo: true));
+      }
+    }
+    if (rawEntries.isEmpty) return false;
+
+    final merged = List<FestivalPosterTemplate>.from(
+      _currentFestival.posterTemplates,
+    );
+    final seenIds = merged
+        .map((t) => t.imageId?.trim() ?? '')
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final seenPaths = merged
+        .map((t) => _normalizeGreetingPath(t.imageAsset))
+        .where((p) => p.isNotEmpty)
+        .toSet();
+
+    for (var i = 0; i < rawEntries.length; i++) {
+      final itemEntry = rawEntries[i];
+      final raw = itemEntry.entry;
+      final Map<String, dynamic> map;
+      if (raw is Map) {
+        map = Map<String, dynamic>.from(raw);
+      } else if (raw is String && raw.trim().isNotEmpty) {
+        map = {'path': raw.trim()};
+      } else {
+        continue;
+      }
+      final imgId =
+          (map['_id'] ?? map['imageId'] ?? map['id'] ?? '').toString().trim();
+      final rawPath =
+          (map['path'] ?? map['videoUrl'] ?? map['url'] ?? map['image'] ?? '')
+              .toString()
+              .trim();
+      final resolvedUrl = AppConfigService.instance.resolveMediaUrl(rawPath);
+      if (resolvedUrl.isEmpty) continue;
+
+      final normPath = _normalizeGreetingPath(resolvedUrl);
+      if ((imgId.isNotEmpty && seenIds.contains(imgId)) ||
+          (normPath.isNotEmpty && seenPaths.contains(normPath))) {
+        continue;
+      }
+      if (imgId.isNotEmpty) seenIds.add(imgId);
+      if (normPath.isNotEmpty) seenPaths.add(normPath);
+
+      final rawMt =
+          (map['mediaType'] ?? map['type'] ?? '').toString().trim().toLowerCase();
+      final isVideoItem =
+          itemEntry.forceVideo ||
+          rawMt == 'video' ||
+          isVideoMediaUrl(resolvedUrl);
+
+      final prefix = subCatId.isNotEmpty ? 'subcat_$subCatId' : 'greeting_$greetingId';
+      merged.add(
+        FestivalPosterTemplate(
+          id: imgId.isNotEmpty ? '${prefix}_$imgId' : '${prefix}_full_$i',
+          title: _currentFestival.name,
+          imageAsset: resolvedUrl,
+          regions: _decodeDynamicRegionList(map['regions']).isNotEmpty
+              ? _decodeDynamicRegionList(map['regions'])
+              : null,
+          photoRegion: _decodeDynamicRegionMap(map['photoRegion']),
+          greetingId: greetingId.isNotEmpty ? greetingId : null,
+          imageId: imgId.isNotEmpty ? imgId : null,
+          recommendedFrameId: map['recommendedFrameId']?.toString(),
+          imageWidth: _readImageDimension(map, 'imageWidth', 'width'),
+          imageHeight: _readImageDimension(map, 'imageHeight', 'height'),
+          mediaType: isVideoItem ? 'video' : 'image',
+          isEditable: !isVideoItem,
+          allowBottomFrameOnly: isVideoItem,
+          framePosition: isVideoItem ? 'bottom' : 'overlay',
+        ),
+      );
+    }
+
+    final current = _currentFestival.posterTemplates;
+    final hasChanged =
+        merged.length != current.length ||
+        List.generate(merged.length, (i) => i).any(
+          (i) => merged[i].imageAsset != current[i].imageAsset,
+        );
+    if (!mounted || !hasChanged) {
+      return false;
+    }
+
+    setState(() {
+      _currentFestival = FestivalItem(
+        id: _currentFestival.id,
+        name: _currentFestival.name,
+        nameGu: _currentFestival.nameGu,
+        nameHi: _currentFestival.nameHi,
+        dateDisplay: _currentFestival.dateDisplay,
+        category: _currentFestival.category,
+        categoryName: _currentFestival.categoryName,
+        imageAsset: _currentFestival.imageAsset,
+        isUpcoming: _currentFestival.isUpcoming,
+        isFeatured: _currentFestival.isFeatured,
+        description: _currentFestival.description,
+        keywords: _currentFestival.keywords,
+        templateCount: merged.length,
+        celebrationType: _currentFestival.celebrationType,
+        aboutText: _currentFestival.aboutText,
+        heroBannerAsset: _currentFestival.heroBannerAsset,
+        recommendedFrameId: _currentFestival.recommendedFrameId,
+        posterTemplates: merged,
+        isAnnouncement: _currentFestival.isAnnouncement,
+        isEditable: _currentFestival.isEditable,
+        showInHero: _currentFestival.showInHero,
+        greetingId: _currentFestival.greetingId,
+        isLocked: _currentFestival.isLocked,
+      );
+    });
+    return true;
+  }
+
   Future<void> _loadFullCategoryTemplates() async {
     final subCatId = _subCategoryId?.trim() ?? '';
     final greetingId = _currentFestival.greetingId?.trim() ?? '';
     if (subCatId.isEmpty && greetingId.isEmpty) return;
+
+    final cacheKey = subCatId.isNotEmpty
+        ? 'subcat_$subCatId'
+        : 'greeting_$greetingId';
+    final useCache = widget.imageEditorClient == null;
+
+    if (useCache) {
+      final memCached = _fullCategoryMemoryCache[cacheKey];
+      if (memCached != null) {
+        _applyCategoryTemplatesJson(memCached, subCatId, greetingId);
+      } else {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final rawCached = prefs.getString('$_fullCategoryPrefsPrefix$cacheKey');
+          if (rawCached != null && rawCached.isNotEmpty) {
+            final cachedDecoded = jsonDecode(rawCached);
+            if (cachedDecoded is Map<String, dynamic>) {
+              _fullCategoryMemoryCache[cacheKey] = cachedDecoded;
+              _applyCategoryTemplatesJson(cachedDecoded, subCatId, greetingId);
+            }
+          }
+        } catch (_) {}
+      }
+    }
 
     try {
       final base = AppConfigService.instance.serverBaseUrl.replaceAll(
@@ -396,8 +574,6 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
       );
       final headers = <String, String>{
         'Accept': 'application/json',
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-        'Pragma': 'no-cache',
       };
       final token = widget.authTokenProvider != null
           ? await widget.authTokenProvider!()
@@ -422,141 +598,16 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
         final decoded = jsonDecode(res.body);
         if (decoded is! Map<String, dynamic>) return;
 
-        final rawData = decoded['data'];
-        final rawEntries = <({dynamic entry, bool forceVideo})>[];
-        if (rawData is List) {
-          for (final e in rawData) {
-            rawEntries.add((entry: e, forceVideo: false));
-          }
-        } else if (rawData is Map) {
-          if (rawData['images'] is List) {
-            for (final e in rawData['images'] as List) {
-              rawEntries.add((entry: e, forceVideo: false));
-            }
-          }
-          if (rawData['videos'] is List) {
-            for (final e in rawData['videos'] as List) {
-              rawEntries.add((entry: e, forceVideo: true));
-            }
-          }
-          if (rawData['subcategoryVideos'] is List) {
-            for (final e in rawData['subcategoryVideos'] as List) {
-              rawEntries.add((entry: e, forceVideo: true));
-            }
-          }
-        }
-        if (rawEntries.isEmpty && decoded['images'] is List) {
-          for (final e in decoded['images'] as List) {
-            rawEntries.add((entry: e, forceVideo: false));
-          }
-        }
-        if (decoded['videos'] is List) {
-          for (final e in decoded['videos'] as List) {
-            rawEntries.add((entry: e, forceVideo: true));
-          }
-        }
-        if (rawEntries.isEmpty) return;
-
-        final merged = List<FestivalPosterTemplate>.from(
-          _currentFestival.posterTemplates,
-        );
-        final seenIds = merged
-            .map((t) => t.imageId?.trim() ?? '')
-            .where((id) => id.isNotEmpty)
-            .toSet();
-        final seenPaths = merged
-            .map((t) => _normalizeGreetingPath(t.imageAsset))
-            .where((p) => p.isNotEmpty)
-            .toSet();
-
-        for (var i = 0; i < rawEntries.length; i++) {
-          final itemEntry = rawEntries[i];
-          final raw = itemEntry.entry;
-          final Map<String, dynamic> map;
-          if (raw is Map) {
-            map = Map<String, dynamic>.from(raw);
-          } else if (raw is String && raw.trim().isNotEmpty) {
-            map = {'path': raw.trim()};
-          } else {
-            continue;
-          }
-          final imgId =
-              (map['_id'] ?? map['imageId'] ?? map['id'] ?? '').toString().trim();
-          final rawPath =
-              (map['path'] ?? map['videoUrl'] ?? map['url'] ?? map['image'] ?? '')
-                  .toString()
-                  .trim();
-          final resolvedUrl = AppConfigService.instance.resolveMediaUrl(rawPath);
-          if (resolvedUrl.isEmpty) continue;
-
-          final normPath = _normalizeGreetingPath(resolvedUrl);
-          if ((imgId.isNotEmpty && seenIds.contains(imgId)) ||
-              (normPath.isNotEmpty && seenPaths.contains(normPath))) {
-            continue;
-          }
-          if (imgId.isNotEmpty) seenIds.add(imgId);
-          if (normPath.isNotEmpty) seenPaths.add(normPath);
-
-          final rawMt =
-              (map['mediaType'] ?? map['type'] ?? '').toString().trim().toLowerCase();
-          final isVideoItem =
-              itemEntry.forceVideo ||
-              rawMt == 'video' ||
-              isVideoMediaUrl(resolvedUrl);
-
-          final prefix = subCatId.isNotEmpty ? 'subcat_$subCatId' : 'greeting_$greetingId';
-          merged.add(
-            FestivalPosterTemplate(
-              id: imgId.isNotEmpty ? '${prefix}_$imgId' : '${prefix}_full_$i',
-              title: _currentFestival.name,
-              imageAsset: resolvedUrl,
-              regions: _decodeDynamicRegionList(map['regions']).isNotEmpty
-                  ? _decodeDynamicRegionList(map['regions'])
-                  : null,
-              photoRegion: _decodeDynamicRegionMap(map['photoRegion']),
-              greetingId: greetingId.isNotEmpty ? greetingId : null,
-              imageId: imgId.isNotEmpty ? imgId : null,
-              recommendedFrameId: map['recommendedFrameId']?.toString(),
-              imageWidth: _readImageDimension(map, 'imageWidth', 'width'),
-              imageHeight: _readImageDimension(map, 'imageHeight', 'height'),
-              mediaType: isVideoItem ? 'video' : 'image',
-              isEditable: !isVideoItem,
-              allowBottomFrameOnly: isVideoItem,
-              framePosition: isVideoItem ? 'bottom' : 'overlay',
+        if (useCache) {
+          _fullCategoryMemoryCache[cacheKey] = decoded;
+          unawaited(
+            SharedPreferences.getInstance().then(
+              (prefs) => prefs.setString('$_fullCategoryPrefsPrefix$cacheKey', res.body),
             ),
           );
         }
 
-        if (!mounted || merged.length == _currentFestival.posterTemplates.length) {
-          return;
-        }
-        setState(() {
-          _currentFestival = FestivalItem(
-            id: _currentFestival.id,
-            name: _currentFestival.name,
-            nameGu: _currentFestival.nameGu,
-            nameHi: _currentFestival.nameHi,
-            dateDisplay: _currentFestival.dateDisplay,
-            category: _currentFestival.category,
-            categoryName: _currentFestival.categoryName,
-            imageAsset: _currentFestival.imageAsset,
-            isUpcoming: _currentFestival.isUpcoming,
-            isFeatured: _currentFestival.isFeatured,
-            description: _currentFestival.description,
-            keywords: _currentFestival.keywords,
-            templateCount: merged.length,
-            celebrationType: _currentFestival.celebrationType,
-            aboutText: _currentFestival.aboutText,
-            heroBannerAsset: _currentFestival.heroBannerAsset,
-            recommendedFrameId: _currentFestival.recommendedFrameId,
-            posterTemplates: merged,
-            isAnnouncement: _currentFestival.isAnnouncement,
-            isEditable: _currentFestival.isEditable,
-            showInHero: _currentFestival.showInHero,
-            greetingId: _currentFestival.greetingId,
-            isLocked: _currentFestival.isLocked,
-          );
-        });
+        _applyCategoryTemplatesJson(decoded, subCatId, greetingId);
       } finally {
         if (widget.imageEditorClient == null) {
           client.close();
@@ -1012,27 +1063,45 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
     if (path.isEmpty) {
       return fallback ?? Container(color: const Color(0xFFEDE9FE));
     }
-    if (path.startsWith('http://') || path.startsWith('https://')) {
-      final resolvedMemCacheWidth = cacheWidth != null && cacheWidth > 0
-          ? cacheWidth
-          : 720;
+    if (path.startsWith('http://') ||
+        path.startsWith('https://') ||
+        path.startsWith('data:')) {
       final resolvedWidth = width != null && width.isFinite && width > 0
           ? width
           : null;
       final resolvedHeight = height != null && height.isFinite && height > 0
           ? height
           : null;
-      return CachedNetworkImage(
-        imageUrl: path,
+      final resolvedCacheWidth = !kIsWeb && cacheWidth != null && cacheWidth > 0
+          ? cacheWidth
+          : null;
+      return Image.network(
+        path,
         fit: fit,
         width: resolvedWidth,
         height: resolvedHeight,
-        memCacheWidth: resolvedMemCacheWidth,
+        cacheWidth: resolvedCacheWidth,
         alignment: alignment,
-        placeholder: (context, url) =>
-            fallback ?? const ColoredBox(color: Color(0xFFEDE9FE)),
-        errorWidget: (context, url, error) =>
-            fallback ?? const ColoredBox(color: Color(0xFFEDE9FE)),
+        gaplessPlayback: true,
+        loadingBuilder: (context, child, loadingProgress) {
+          if (loadingProgress == null) return child;
+          return Container(
+            width: resolvedWidth,
+            height: resolvedHeight,
+            color: const Color(0xFFF1F5F9),
+            alignment: Alignment.center,
+            child: const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Color(0xFF94A3B8),
+              ),
+            ),
+          );
+        },
+        errorBuilder: (context, error, stackTrace) =>
+            fallback ?? const ColoredBox(color: Color(0xFFF1F5F9)),
       );
     }
     return Image.asset(
@@ -3551,24 +3620,37 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                     )
                   else
                     Positioned.fill(
-                      child: FittedBox(
+                      child: _buildAdaptiveImage(
+                        template.imageAsset,
+                        width: double.infinity,
+                        height: double.infinity,
                         fit: BoxFit.contain,
-                        child: _buildAdaptiveImage(
-                          template.imageAsset,
-                          fit: BoxFit.contain,
-                          cacheWidth: 420,
-                          fallback: Container(
-                            color: const Color(0xFFEDE9FE),
-                            alignment: Alignment.center,
-                            child: Text(
-                              template.title,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                fontSize: 12.0,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF6D28D9),
+                        cacheWidth: 420,
+                        fallback: Container(
+                          color: const Color(0xFFEDE9FE),
+                          padding: const EdgeInsets.all(12.0),
+                          alignment: Alignment.center,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.image_outlined,
+                                size: 26.0,
+                                color: Color(0xFF7C3AED),
                               ),
-                            ),
+                              const SizedBox(height: 6.0),
+                              Text(
+                                template.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 12.0,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF6D28D9),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
