@@ -2373,13 +2373,29 @@ class PosterFrameOverlay extends StatelessWidget {
       final vName = effectiveVar.toLowerCase();
       final rType = map['type']?.toString().toLowerCase() ?? '';
       final rTitle = map['title']?.toString().toLowerCase() ?? '';
+      final isBrandGraphic =
+          vName.contains('logo') ||
+          vName.contains('symbol') ||
+          vName.contains('emblem') ||
+          rTitle.contains('logo') ||
+          rTitle.contains('symbol') ||
+          rTitle.contains('emblem');
       final isGreetingPhotoRegion =
           map['isGreetingPhotoRegion'] == true ||
           (frameId == '__regions_only__' &&
+              !isBrandGraphic &&
               (rType == 'image' ||
                   rType == 'photo' ||
                   vName.contains('photo') ||
-                  rTitle.contains('photo')));
+                  vName == 'image' ||
+                  vName.contains('userimage') ||
+                  vName.contains('user_image') ||
+                  vName.contains('profile') ||
+                  vName.contains('avatar') ||
+                  vName.contains('picture') ||
+                  vName.contains('portrait') ||
+                  rTitle.contains('photo') ||
+                  rTitle.contains('image')));
 
       final rx = parseVal(map['x'], w, imgW);
       final ry = parseVal(map['y'], h, imgH);

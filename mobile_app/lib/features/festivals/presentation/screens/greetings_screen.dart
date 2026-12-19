@@ -565,6 +565,35 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
     );
   }
 
+  void _openDesktopGreetingEditor(
+    ({
+      String greetingId,
+      String title,
+      _GreetingImageItem image,
+      List<_GreetingImageItem> groupImages,
+    }) item,
+  ) {
+    Navigator.of(context).pushNamed(
+      AppRoutes.festivalDetail,
+      arguments: <String, dynamic>{
+        'title': item.title,
+        'imageAsset': item.image.url,
+        'mediaType': 'image',
+        'isEditable': true,
+        'autoOpenFirstTemplate': true,
+        'greetingId': item.image.greetingId,
+        'imageId': item.image.imageId,
+        'festival': _buildGreetingFestivalItem(item),
+        if (item.image.regions != null) 'regions': item.image.regions,
+        if (item.image.photoRegion != null)
+          'photoRegion': item.image.photoRegion,
+        if (item.image.imageWidth != null) 'imageWidth': item.image.imageWidth,
+        if (item.image.imageHeight != null)
+          'imageHeight': item.image.imageHeight,
+      },
+    );
+  }
+
   Widget _buildDesktopGreetingsBody(
     BuildContext context,
     List<({
@@ -611,10 +640,7 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
                 ElevatedButton.icon(
                   onPressed: selectedItem == null
                       ? null
-                      : () => Navigator.of(context).pushNamed(
-                            AppRoutes.festivalDetail,
-                            arguments: _buildGreetingFestivalItem(selectedItem),
-                          ),
+                      : () => _openDesktopGreetingEditor(selectedItem),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF6D28D9),
                     foregroundColor: Colors.white,
@@ -637,10 +663,7 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
                 OutlinedButton.icon(
                   onPressed: selectedItem == null
                       ? null
-                      : () => Navigator.of(context).pushNamed(
-                            AppRoutes.festivalDetail,
-                            arguments: _buildGreetingFestivalItem(selectedItem),
-                          ),
+                      : () => _openDesktopGreetingEditor(selectedItem),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: const Color(0xFF4F46E5),
                     side: const BorderSide(color: Color(0xFFC7D2FE)),
@@ -734,10 +757,7 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
                         onTap: () => setState(
                           () => _selectedDesktopTemplateIndex = index,
                         ),
-                        onDoubleTap: () => Navigator.of(context).pushNamed(
-                          AppRoutes.festivalDetail,
-                          arguments: _buildGreetingFestivalItem(item),
-                        ),
+                        onDoubleTap: () => _openDesktopGreetingEditor(item),
                         child: Container(
                           decoration: BoxDecoration(
                             color: const Color(0xFFF8FAFC),
@@ -749,19 +769,65 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
                               width: isSelected ? 2.2 : 1.0,
                             ),
                           ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12.0),
-                            child: Image.network(
-                              item.image.url,
-                              fit: BoxFit.cover,
-                              cacheWidth: 420,
-                              errorBuilder: (_, _, _) => const Center(
-                                child: Icon(
-                                  Icons.image_not_supported_outlined,
-                                  color: Color(0xFF94A3B8),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(12.0),
+                                child: Image.network(
+                                  item.image.url,
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 420,
+                                  errorBuilder: (_, _, _) => const Center(
+                                    child: Icon(
+                                      Icons.image_not_supported_outlined,
+                                      color: Color(0xFF94A3B8),
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
+                              if (isSelected)
+                                Positioned(
+                                  right: 8.0,
+                                  bottom: 8.0,
+                                  child: InkWell(
+                                    onTap: () =>
+                                        _openDesktopGreetingEditor(item),
+                                    borderRadius: BorderRadius.circular(14.0),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8.0,
+                                        vertical: 4.0,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF6D28D9),
+                                        borderRadius: BorderRadius.circular(
+                                          14.0,
+                                        ),
+                                      ),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.add_a_photo_outlined,
+                                            size: 12.0,
+                                            color: Colors.white,
+                                          ),
+                                          SizedBox(width: 4.0),
+                                          Text(
+                                            'Edit',
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       );
@@ -775,10 +841,7 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
               child: FilledButton.icon(
                 onPressed: selectedItem == null
                     ? null
-                    : () => Navigator.of(context).pushNamed(
-                          AppRoutes.festivalDetail,
-                          arguments: _buildGreetingFestivalItem(selectedItem),
-                        ),
+                    : () => _openDesktopGreetingEditor(selectedItem),
                 style: FilledButton.styleFrom(
                   backgroundColor: const Color(0xFF7C3AED),
                   foregroundColor: Colors.white,
@@ -837,6 +900,31 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
                   ),
                 ),
               ),
+              if (selectedItem != null) ...[
+                const SizedBox(width: 8.0),
+                FilledButton.icon(
+                  onPressed: () => _openDesktopGreetingEditor(selectedItem),
+                  icon: const Icon(Icons.add_a_photo_outlined, size: 15.0),
+                  label: const Text(
+                    'Add Photo & Edit',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF6D28D9),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18.0),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12.0,
+                      vertical: 8.0,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 12.0),

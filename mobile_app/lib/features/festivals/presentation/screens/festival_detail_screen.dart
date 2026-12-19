@@ -91,12 +91,11 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
     String greetingPhotoKey,
     void Function(void Function()) setSheetState,
   ) async {
-    showModalBottomSheet(
+    await showAdaptiveModalSheet<void>(
       context: context,
+      isScrollControlled: true,
+      desktopMaxWidth: 460.0,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20.0)),
-      ),
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 16.0),
@@ -104,17 +103,18 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFCBD5E1),
-                    borderRadius: BorderRadius.circular(2),
+              if (!isDesktopViewport(ctx))
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD5E1),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
-              ),
               const Text(
                 "Add Person's Photo",
                 textAlign: TextAlign.center,
@@ -240,12 +240,11 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
       final originalDataUrl = 'data:$mimeType;base64,${base64Encode(bytes)}';
       _greetingCutoutPhotosByTemplate.remove(greetingPhotoKey);
       if (!mounted) return;
-      final removeBackground = await showModalBottomSheet<bool>(
+      final removeBackground = await showAdaptiveModalSheet<bool>(
         context: context,
+        isScrollControlled: true,
+        desktopMaxWidth: 440.0,
         backgroundColor: Colors.white,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20.0)),
-        ),
         builder: (ctx) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(16.0),
@@ -842,6 +841,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
       if (details?['greeting'] is Map)
         (details!['greeting'] as Map)['photoRegion'],
       if (details?['image'] is Map) (details!['image'] as Map)['photoRegion'],
+      if (details?['data'] is Map) (details!['data'] as Map)['photoRegion'],
     ];
     for (final rawPhoto in rawPhotos) {
       final photoMap = _decodeDynamicRegionMap(rawPhoto);
@@ -871,11 +871,27 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
     final label = (region['title'] ?? region['label'] ?? '')
         .toString()
         .toLowerCase();
+    final isBrandGraphic =
+        variableName.contains('logo') ||
+        variableName.contains('symbol') ||
+        variableName.contains('emblem') ||
+        label.contains('logo') ||
+        label.contains('symbol') ||
+        label.contains('emblem');
+    if (isBrandGraphic) return false;
     return region['isGreetingPhotoRegion'] == true ||
         type == 'image' ||
         type == 'photo' ||
         variableName.contains('photo') ||
-        label.contains('photo');
+        variableName == 'image' ||
+        variableName.contains('userimage') ||
+        variableName.contains('user_image') ||
+        variableName.contains('profile') ||
+        variableName.contains('avatar') ||
+        variableName.contains('picture') ||
+        variableName.contains('portrait') ||
+        label.contains('photo') ||
+        label.contains('image');
   }
 
   Future<void> _openPosterCustomization(
@@ -918,9 +934,16 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
               _isGreetingPhotoRegion(Map<String, dynamic>.from(r)) ||
               (r['properties'] is Map && (r['properties'] as Map).isNotEmpty),
         );
+    final initialMergedRegions = _mergeGreetingRegions(template, existing);
+    final hasMergedPhotoRegion = initialMergedRegions.any(
+      (r) => r is Map && r['isGreetingPhotoRegion'] == true,
+    );
     final templateHasRegions =
-        templateHasStyledRegions || template.photoRegion != null;
-    if (!templateHasRegions && !_hasAnyTemplateRegionData(existing)) {
+        (templateHasStyledRegions || template.photoRegion != null) &&
+        (!isGreeting || hasMergedPhotoRegion);
+    if (!templateHasRegions &&
+        (!_hasAnyTemplateRegionData(existing) ||
+            (isGreeting && !hasMergedPhotoRegion))) {
       Future<void> cacheDetails(Future<Map<String, dynamic>?> request) async {
         final details = await request;
         if (details == null || !mounted) return;
@@ -1584,55 +1607,61 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                 final recipientPhotoUrl =
                     _greetingPhotosByTemplate[greetingPhotoKey];
 
+                final isDesktop = isDesktopViewport(ctx);
+
                 return Scaffold(
                   backgroundColor: Colors.white,
-                  appBar: AppBar(
-                    backgroundColor: Colors.white,
-                    elevation: 0.5,
-                    foregroundColor: AppColors.textNavy,
-                    leading: IconButton(
-                      icon: const Icon(Icons.arrow_back_rounded),
-                      onPressed: () => Navigator.of(ctx).pop(),
-                    ),
-                    title: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          isAnnouncement
-                              ? '📢 પરિપત્ર / જાહેરાત'
-                              : '⭐ પોસ્ટર કસ્ટમાઇઝર',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            color: isAnnouncement
-                                ? const Color(0xFF1D4ED8)
-                                : const Color(0xFFDB2777),
+                  appBar: isDesktop
+                      ? null
+                      : AppBar(
+                          backgroundColor: Colors.white,
+                          elevation: 0.5,
+                          foregroundColor: AppColors.textNavy,
+                          leading: IconButton(
+                            icon: const Icon(Icons.arrow_back_rounded),
+                            onPressed: () => Navigator.of(ctx).pop(),
                           ),
-                        ),
-                        Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textNavy,
+                          title: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                isAnnouncement
+                                    ? '📢 પરિપત્ર / જાહેરાત'
+                                    : '⭐ પોસ્ટર કસ્ટમાઇઝર',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: isAnnouncement
+                                      ? const Color(0xFF1D4ED8)
+                                      : const Color(0xFFDB2777),
+                                ),
+                              ),
+                              Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.textNavy,
+                                ),
+                              ),
+                            ],
                           ),
+                          actions: [
+                            Padding(
+                              padding: const EdgeInsets.only(right: 12.0),
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 165.0,
+                                  ),
+                                  child: const AccountPlanChip(compact: true),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                    actions: [
-                      Padding(
-                        padding: const EdgeInsets.only(right: 12.0),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 165.0),
-                            child: const AccountPlanChip(compact: true),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                   body: SafeArea(
                     child: Builder(
                       builder: (context) {
@@ -2686,6 +2715,65 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
 
                         if (isDesktopViewport(context)) {
                           return DesktopStudioWorkspace(
+                            header: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20.0,
+                                vertical: 10.0,
+                              ),
+                              decoration: const BoxDecoration(
+                                color: Colors.white,
+                                border: Border(
+                                  bottom: BorderSide(color: Color(0xFFE2E8F0)),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  IconButton(
+                                    icon: const Icon(Icons.arrow_back_rounded),
+                                    tooltip: 'Back',
+                                    onPressed: () => Navigator.of(ctx).pop(),
+                                  ),
+                                  const SizedBox(width: 6.0),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          isAnnouncement
+                                              ? '📢 પરિપત્ર / જાહેરાત'
+                                              : '⭐ પોસ્ટર કસ્ટમાઇઝર',
+                                          style: TextStyle(
+                                            fontSize: 11.0,
+                                            fontWeight: FontWeight.w700,
+                                            color: isAnnouncement
+                                                ? const Color(0xFF1D4ED8)
+                                                : const Color(0xFFDB2777),
+                                          ),
+                                        ),
+                                        Text(
+                                          title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 16.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.textNavy,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 165.0,
+                                    ),
+                                    child: const AccountPlanChip(compact: true),
+                                  ),
+                                ],
+                              ),
+                            ),
                             canvasPane: SingleChildScrollView(
                               child: ConstrainedBox(
                                 constraints: const BoxConstraints(
@@ -3005,7 +3093,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
               right: 0,
               top: 0,
               bottom: 0,
-              width: 210.0,
+              width: isDesktopViewport(context) ? 340.0 : 210.0,
               child: ClipRRect(
                 borderRadius: const BorderRadius.only(
                   topRight: Radius.circular(20.0),
@@ -3044,9 +3132,9 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
 
             // Banner Content
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 16.0,
-                vertical: 16.0,
+              padding: EdgeInsets.symmetric(
+                horizontal: isDesktopViewport(context) ? 28.0 : 16.0,
+                vertical: isDesktopViewport(context) ? 22.0 : 16.0,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -3086,7 +3174,9 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
 
                   // Subtitle
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 240.0),
+                    constraints: BoxConstraints(
+                      maxWidth: isDesktopViewport(context) ? 480.0 : 240.0,
+                    ),
                     child: Text(
                       _currentFestival.id == 'fest_featured_navratri' ||
                               _currentFestival.id == 'fest_navratri'
