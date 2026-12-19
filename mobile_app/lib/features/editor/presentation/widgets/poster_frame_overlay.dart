@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -27,31 +26,46 @@ class FrameThumbnailPreview extends StatelessWidget {
     }
 
     final thumbUrl = frame.thumbnailUrl ?? frame.imageUrl;
+    final baseW = (frame.imageWidth != null && frame.imageWidth! > 0)
+        ? frame.imageWidth!
+        : 180.0;
+    final baseH = (frame.imageHeight != null && frame.imageHeight! > 0)
+        ? frame.imageHeight!
+        : 240.0;
+    final aspect = (baseW / baseH).clamp(0.4, 2.5);
+    const previewW = 180.0;
+    final previewH = previewW / aspect;
+
     final miniLiveFrame = IgnorePointer(
       child: FittedBox(
         fit: BoxFit.contain,
         child: Container(
-          width: 180.0,
-          height: 240.0,
-          color: const Color(0xFF1E293B),
+          width: previewW,
+          height: previewH,
+          color: Colors.white,
           child: PosterFrameOverlay(
             frameId: frame.id,
             user: user,
-            w: 180.0,
-            h: 240.0,
+            w: previewW,
+            h: previewH,
           ),
         ),
       ),
     );
 
     if (thumbUrl != null && thumbUrl.isNotEmpty) {
-      return CachedNetworkImage(
-        imageUrl: thumbUrl,
-        fit: BoxFit.contain,
-        memCacheWidth: 180,
-        memCacheHeight: 240,
-        placeholder: (_, _) => const ColoredBox(color: Color(0xFFE2E8F0)),
-        errorWidget: (_, _, _) => miniLiveFrame,
+      return Container(
+        color: Colors.white,
+        alignment: Alignment.center,
+        child: Image.network(
+          thumbUrl,
+          fit: BoxFit.contain,
+          width: double.infinity,
+          height: double.infinity,
+          cacheWidth: 260,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => miniLiveFrame,
+        ),
       );
     }
 

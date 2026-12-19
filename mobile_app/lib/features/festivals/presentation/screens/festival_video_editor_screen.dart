@@ -746,7 +746,7 @@ class _FestivalVideoEditorScreenState extends State<FestivalVideoEditorScreen> {
               ],
               const SizedBox(height: 8.0),
               SizedBox(
-                height: 126.0,
+                height: 136.0,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: availableFrames.length,
@@ -760,7 +760,7 @@ class _FestivalVideoEditorScreenState extends State<FestivalVideoEditorScreen> {
                       onTap: () => setState(() => _selectedFrameId = f.id),
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 180),
-                        width: 88.0,
+                        width: 92.0,
                         padding: const EdgeInsets.all(5.0),
                         decoration: BoxDecoration(
                           color: isSelected
@@ -778,18 +778,19 @@ class _FestivalVideoEditorScreenState extends State<FestivalVideoEditorScreen> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Container(
-                              width: 48.0,
-                              height: 64.0,
+                              width: 74.0,
+                              height: 80.0,
+                              padding: const EdgeInsets.all(2.0),
                               decoration: BoxDecoration(
-                                color: f.previewColor.withValues(alpha: 0.14),
+                                color: Colors.white,
                                 borderRadius: BorderRadius.circular(8.0),
                                 border: Border.all(
-                                  color: f.previewColor.withValues(alpha: 0.6),
-                                  width: 1.2,
+                                  color: f.previewColor.withValues(alpha: 0.45),
+                                  width: 1.0,
                                 ),
                               ),
                               child: ClipRRect(
-                                borderRadius: BorderRadius.circular(7.0),
+                                borderRadius: BorderRadius.circular(6.0),
                                 child: FrameThumbnailPreview(
                                   frame: f,
                                   user: _activeUser,

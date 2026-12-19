@@ -2438,7 +2438,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                                         key: const ValueKey(
                                           'sheet_frame_selector_list',
                                         ),
-                                        height: 124.0,
+                                        height: 136.0,
                                         child: ListView.separated(
                                           scrollDirection: Axis.horizontal,
                                           itemCount: visibleFrames.length,
@@ -2472,7 +2472,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                                                 duration: const Duration(
                                                   milliseconds: 180,
                                                 ),
-                                                width: 86.0,
+                                                width: 92.0,
                                                 padding: const EdgeInsets.all(
                                                   5.0,
                                                 ),
@@ -2505,14 +2505,14 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                                                       clipBehavior: Clip.none,
                                                       children: [
                                                         Container(
-                                                          width: 48.0,
-                                                          height: 64.0,
+                                                          width: 74.0,
+                                                          height: 80.0,
+                                                          padding:
+                                                              const EdgeInsets.all(
+                                                                2.0,
+                                                              ),
                                                           decoration: BoxDecoration(
-                                                            color: f
-                                                                .previewColor
-                                                                .withValues(
-                                                                  alpha: 0.14,
-                                                                ),
+                                                            color: Colors.white,
                                                             borderRadius:
                                                                 BorderRadius.circular(
                                                                   8.0,
@@ -2521,15 +2521,15 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                                                               color: f
                                                                   .previewColor
                                                                   .withValues(
-                                                                    alpha: 0.6,
+                                                                    alpha: 0.45,
                                                                   ),
-                                                              width: 1.2,
+                                                              width: 1.0,
                                                             ),
                                                           ),
                                                           child: ClipRRect(
                                                             borderRadius:
                                                                 BorderRadius.circular(
-                                                                  7.0,
+                                                                  6.0,
                                                                 ),
                                                             child: FrameThumbnailPreview(
                                                               frame: f,
