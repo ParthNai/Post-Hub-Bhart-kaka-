@@ -34,10 +34,47 @@
   <link rel="manifest" href="manifest.json">
   <style>
     /* Ensure inline Web video thumbnails never swallow Flutter InkWell/GestureDetector taps */
-    flt-platform-view video {
+    flt-platform-view,
+    flt-platform-view *,
+    video {
       pointer-events: none !important;
     }
   </style>
+  <script>
+    (function () {
+      var css = 'flt-platform-view, flt-platform-view *, video { pointer-events: none !important; }';
+      var patchedRoots = new WeakSet();
+      var observer = new MutationObserver(function () {
+        scanNode(document.documentElement);
+      });
+      function patchRoot(root) {
+        if (!root || patchedRoots.has(root)) return;
+        patchedRoots.add(root);
+        var style = document.createElement('style');
+        style.textContent = css;
+        root.appendChild(style);
+        observer.observe(root, { childList: true, subtree: true });
+      }
+      function scanNode(node) {
+        if (!node) return;
+        if (node.shadowRoot) {
+          patchRoot(node.shadowRoot);
+          scanNode(node.shadowRoot);
+        }
+        var kids = node.children;
+        if (kids) {
+          for (var i = 0; i < kids.length; i++) {
+            scanNode(kids[i]);
+          }
+        }
+      }
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+      function runScan() { scanNode(document.documentElement); }
+      window.addEventListener('DOMContentLoaded', runScan);
+      window.addEventListener('flutter-first-frame', runScan);
+      [500, 1500, 3000, 5000].forEach(function (ms) { setTimeout(runScan, ms); });
+    })();
+  </script>
 </head>
 <body>
   <!--

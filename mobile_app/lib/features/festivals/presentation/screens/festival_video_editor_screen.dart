@@ -404,6 +404,58 @@ class _FestivalVideoEditorScreenState extends State<FestivalVideoEditorScreen> {
     }
   }
 
+  Widget _buildDesktopHeader(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 10.0),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
+      ),
+      child: Row(
+        children: [
+          if (Navigator.of(context).canPop()) ...[
+            IconButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.arrow_back_rounded),
+              tooltip: 'Back',
+            ),
+            const SizedBox(width: 6.0),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  '🎬 Video Post • Bottom Frame Only',
+                  style: TextStyle(
+                    fontSize: 11.0,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF7C3AED),
+                  ),
+                ),
+                Text(
+                  widget.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF1E293B),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 165.0),
+            child: const AccountPlanChip(compact: true),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final allFrames = PosterFrames.list;
@@ -424,48 +476,51 @@ class _FestivalVideoEditorScreenState extends State<FestivalVideoEditorScreen> {
                 ctrl.value.aspectRatio > 0)
             ? ctrl.value.aspectRatio
             : (6.0 / 8.0));
+    final isDesktop = isDesktopViewport(context);
 
     return Scaffold(
       backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0.5,
-        foregroundColor: const Color(0xFF1E293B),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              '🎬 Video Post • Bottom Frame Only',
-              style: TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w700,
-                color: Color(0xFF7C3AED),
+      appBar: isDesktop
+          ? null
+          : AppBar(
+              backgroundColor: Colors.white,
+              elevation: 0.5,
+              foregroundColor: const Color(0xFF1E293B),
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '🎬 Video Post • Bottom Frame Only',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF7C3AED),
+                    ),
+                  ),
+                  Text(
+                    widget.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF1E293B),
+                    ),
+                  ),
+                ],
               ),
+              actions: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 12.0),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 165.0),
+                      child: const AccountPlanChip(compact: true),
+                    ),
+                  ),
+                ),
+              ],
             ),
-            Text(
-              widget.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 15.5,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFF1E293B),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12.0),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 165.0),
-                child: const AccountPlanChip(compact: true),
-              ),
-            ),
-          ),
-        ],
-      ),
       body: SafeArea(
         child: Builder(
           builder: (context) {
@@ -516,8 +571,9 @@ class _FestivalVideoEditorScreenState extends State<FestivalVideoEditorScreen> {
                           )
                         else if (ctrl != null && ctrl.value.isInitialized)
                           GestureDetector(
+                            behavior: HitTestBehavior.opaque,
                             onTap: _togglePlayPause,
-                            child: VideoPlayer(ctrl),
+                            child: IgnorePointer(child: VideoPlayer(ctrl)),
                           ),
 
                         if (ctrl != null &&
@@ -842,6 +898,7 @@ class _FestivalVideoEditorScreenState extends State<FestivalVideoEditorScreen> {
 
             if (isDesktopViewport(context)) {
               return DesktopStudioWorkspace(
+                header: _buildDesktopHeader(context),
                 canvasPane: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 460.0),
                   child: SingleChildScrollView(child: videoCanvas),
