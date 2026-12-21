@@ -77,6 +77,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
   bool _didLoadFrames = false;
   bool _didLoadFullCategoryTemplates = false;
   bool _didLoadHeroFestival = false;
+  bool _isLoadingTemplates = false;
   bool _autoOpenFirstTemplate = false;
   bool _didAutoOpen = false;
   String? _subCategoryId;
@@ -547,12 +548,17 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
         ? 'subcat_$subCatId'
         : 'greeting_$greetingId';
     final useCache = widget.imageEditorClient == null;
+    var hasMemCache = false;
 
     if (useCache) {
       final memCached = _fullCategoryMemoryCache[cacheKey];
       if (memCached != null) {
+        hasMemCache = true;
         _applyCategoryTemplatesJson(memCached, subCatId, greetingId);
       } else {
+        if (mounted) {
+          setState(() => _isLoadingTemplates = true);
+        }
         try {
           final prefs = await SharedPreferences.getInstance();
           final rawCached = prefs.getString('$_fullCategoryPrefsPrefix$cacheKey');
@@ -565,6 +571,8 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
           }
         } catch (_) {}
       }
+    } else if (mounted) {
+      setState(() => _isLoadingTemplates = true);
     }
 
     try {
@@ -613,10 +621,18 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
           client.close();
         }
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (!hasMemCache && mounted && _isLoadingTemplates) {
+        setState(() => _isLoadingTemplates = false);
+      }
+    }
   }
 
   Future<void> _loadFestivalById(String festivalId) async {
+    if (mounted) {
+      setState(() => _isLoadingTemplates = true);
+    }
     try {
       final festivals = await _festivalService.fetchAdminFestivals();
       final match = festivals.where((f) => f.id == festivalId).firstOrNull;
@@ -626,7 +642,12 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
         });
         _loadFrames();
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (mounted && _isLoadingTemplates) {
+        setState(() => _isLoadingTemplates = false);
+      }
+    }
   }
 
   Future<void> _loadFrames() async {
@@ -3446,15 +3467,56 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                   ),
                   const SizedBox(width: 8.0),
                   Expanded(
-                    child: Text(
-                      s.createFestivalPostsTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16.0,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF1E293B),
-                      ),
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            s.createFestivalPostsTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 16.0,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF1E293B),
+                            ),
+                          ),
+                        ),
+                        if (_isLoadingTemplates) ...[
+                          const SizedBox(width: 8.0),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8.0,
+                              vertical: 3.0,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF3E8FF),
+                              borderRadius: BorderRadius.circular(12.0),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 11.0,
+                                  height: 11.0,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.8,
+                                    color: Color(0xFF7C3AED),
+                                  ),
+                                ),
+                                SizedBox(width: 5.0),
+                                Text(
+                                  'Loading...',
+                                  style: TextStyle(
+                                    fontSize: 11.0,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF6D28D9),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ],
@@ -3518,6 +3580,23 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                 (constraints.maxWidth - (spacing * (columnCount - 1))) /
                 columnCount;
 
+            if (templates.isEmpty && _isLoadingTemplates) {
+              return Wrap(
+                key: const ValueKey('festival_templates_loader'),
+                spacing: spacing,
+                runSpacing: spacing,
+                children: [
+                  for (var i = 0; i < columnCount; i++)
+                    SizedBox(
+                      width: tileWidth,
+                      child: AspectRatio(
+                        aspectRatio: 1.5 / 2.0,
+                        child: _DetailTemplateSkeletonCard(showSpinner: i == 0),
+                      ),
+                    ),
+                ],
+              );
+            }
             return Wrap(
               spacing: spacing,
               runSpacing: spacing,
@@ -3530,6 +3609,18 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen> {
                       child: _buildPosterCard(context, template),
                     ),
                   ),
+                if (_isLoadingTemplates)
+                  for (var i = 0; i < 2; i++)
+                    SizedBox(
+                      key: i == 0
+                          ? const ValueKey('festival_templates_more_loader')
+                          : null,
+                      width: tileWidth,
+                      child: AspectRatio(
+                        aspectRatio: 1.5 / 2.0,
+                        child: _DetailTemplateSkeletonCard(showSpinner: i == 0),
+                      ),
+                    ),
               ],
             );
           },
@@ -3787,4 +3878,69 @@ class _CustomizerLifecycleHostState extends State<_CustomizerLifecycleHost> {
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+/// Pulsing skeleton card shown while festival or subcategory templates load.
+class _DetailTemplateSkeletonCard extends StatefulWidget {
+  const _DetailTemplateSkeletonCard({this.showSpinner = true});
+
+  final bool showSpinner;
+
+  @override
+  State<_DetailTemplateSkeletonCard> createState() =>
+      _DetailTemplateSkeletonCardState();
+}
+
+class _DetailTemplateSkeletonCardState
+    extends State<_DetailTemplateSkeletonCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final color = Color.lerp(
+          const Color(0xFFF1F5F9),
+          const Color(0xFFE2E8F0),
+          _controller.value,
+        )!;
+        return Container(
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(14.0),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          alignment: Alignment.center,
+          child: child,
+        );
+      },
+      child: widget.showSpinner
+          ? const SizedBox(
+              width: 24.0,
+              height: 24.0,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                color: Color(0xFF7C3AED),
+              ),
+            )
+          : null,
+    );
+  }
 }

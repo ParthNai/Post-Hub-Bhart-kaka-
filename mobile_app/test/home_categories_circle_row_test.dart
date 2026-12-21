@@ -475,4 +475,94 @@ void main() {
       expect(find.text('Loaded Category'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'FestivalDetailScreen shows template loaders while subcategory templates are loading',
+    (tester) async {
+      const size = Size(390, 844);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final gate = Completer<void>();
+      final client = MockClient((request) async {
+        if (request.url.path == '/api/category/subcategory') {
+          await gate.future;
+          return http.Response(
+            jsonEncode({
+              'data': {
+                'images': [
+                  {'_id': 'sub_1', 'path': 'uploaded/image/sub_1.png'},
+                  {'_id': 'sub_2', 'path': 'uploaded/image/sub_2.png'},
+                ],
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('{}', 404);
+      });
+
+      const subCatFestival = FestivalItem(
+        id: 'subcat_123',
+        name: 'Quotes',
+        nameGu: 'Quotes',
+        nameHi: 'Quotes',
+        dateDisplay: '',
+        category: 'custom',
+        categoryName: 'Quotes',
+        imageAsset: '',
+        templateCount: 0,
+        posterTemplates: [],
+      );
+
+      await tester.pumpWidget(
+        LocaleScope(
+          controller: LocaleController(initialLanguage: 'en'),
+          child: MaterialApp(
+            onGenerateRoute: (settings) => MaterialPageRoute(
+              settings: const RouteSettings(
+                name: AppRoutes.festivalDetail,
+                arguments: {
+                  'festival': subCatFestival,
+                  'subCategoryId': '123',
+                },
+              ),
+              builder: (_) => FestivalDetailScreen(
+                imageEditorClient: client,
+                authTokenProvider: () async => null,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(
+        find.byKey(const ValueKey('festival_templates_loader')),
+        findsOneWidget,
+      );
+
+      gate.complete();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('festival_templates_loader')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('poster_card_subcat_123_sub_1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('poster_card_subcat_123_sub_2')),
+        findsOneWidget,
+      );
+    },
+  );
 }

@@ -95,7 +95,9 @@ class _FestivalsScreenState extends State<FestivalsScreen>
   List<HomeGreetingSection> _homeGreetings = const [];
   bool _showHomeGreetingsFirst = false;
   List<FestivalItem> _adminFestivals = const [];
-  bool _isHomeContentLoading = false;
+  bool _isLoadingSliders = false;
+  bool _isLoadingFestivals = false;
+  bool _isLoadingSubcategories = false;
 
   bool get _allowMemoryCache =>
       widget.festivalService == null && widget.homeContentService == null;
@@ -117,9 +119,11 @@ class _FestivalsScreenState extends State<FestivalsScreen>
       _showHomeGreetingsFirst = _memShowHomeGreetingsFirst;
       _exploreBlocked = _memExploreBlocked;
       _adminFestivals = _memAdminFestivals;
-    } else {
-      _isHomeContentLoading = true;
     }
+    _isLoadingSliders = _heroSliders.isEmpty;
+    _isLoadingFestivals = _adminFestivals.isEmpty;
+    _isLoadingSubcategories =
+        _homeSubcategorySections.isEmpty && _homeGreetings.isEmpty;
     _loadUserProfile();
     _loadAdminFestivals();
     _startHeroAutoScroll();
@@ -246,17 +250,30 @@ class _FestivalsScreenState extends State<FestivalsScreen>
 
     if (mounted) {
       setState(() {
-        _heroSliders = mappedSliders;
-        _homeSubcategorySections = subcategorySections;
-        _homeGreetings = homeGreetings;
-        _showHomeGreetingsFirst = showHomeGreetingsFirst;
+        if (finishedLoading || mappedSliders.isNotEmpty) {
+          _heroSliders = mappedSliders;
+        }
+        if (finishedLoading || subcategorySections.isNotEmpty) {
+          _homeSubcategorySections = subcategorySections;
+        }
+        if (finishedLoading || homeGreetings.isNotEmpty) {
+          _homeGreetings = homeGreetings;
+          _showHomeGreetingsFirst = showHomeGreetingsFirst;
+        }
+        if (finishedLoading || festivals.isNotEmpty) {
+          _adminFestivals = festivals;
+        }
         _exploreBlocked = exploreBlocked;
-        _adminFestivals = festivals;
+        if (finishedLoading || mappedSliders.isNotEmpty) {
+          _isLoadingSliders = false;
+        }
+        if (finishedLoading || festivals.isNotEmpty) {
+          _isLoadingFestivals = false;
+        }
         if (finishedLoading ||
-            (mappedSliders.isNotEmpty &&
-                festivals.isNotEmpty &&
-                (subcategorySections.isNotEmpty || homeGreetings.isNotEmpty))) {
-          _isHomeContentLoading = false;
+            subcategorySections.isNotEmpty ||
+            homeGreetings.isNotEmpty) {
+          _isLoadingSubcategories = false;
         }
       });
     }
@@ -297,7 +314,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
           festivals: cachedFestivals,
           homeContent: cachedHome,
           exploreBlocked: cachedHome?.blocked ?? false,
-          finishedLoading: cachedHome != null,
+          finishedLoading: false,
         );
       }
     }
@@ -336,8 +353,15 @@ class _FestivalsScreenState extends State<FestivalsScreen>
         finishedLoading: true,
       );
     } finally {
-      if (mounted && _isHomeContentLoading) {
-        setState(() => _isHomeContentLoading = false);
+      if (mounted &&
+          (_isLoadingSliders ||
+              _isLoadingFestivals ||
+              _isLoadingSubcategories)) {
+        setState(() {
+          _isLoadingSliders = false;
+          _isLoadingFestivals = false;
+          _isLoadingSubcategories = false;
+        });
       }
     }
   }
@@ -933,7 +957,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                         ],
                       ),
                       const SizedBox(height: 12.0),
-                      if (trendingItems.isEmpty && _isHomeContentLoading)
+                      if (trendingItems.isEmpty && _isLoadingFestivals)
                         GridView.builder(
                           key: const ValueKey('home_trending_loader'),
                           shrinkWrap: true,
@@ -1065,7 +1089,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                                     ),
                                     Text(
                                       nextEvent?.name ??
-                                          (_isHomeContentLoading
+                                          (_isLoadingFestivals
                                               ? 'Loading next event...'
                                               : 'View Calendar'),
                                       maxLines: 1,
@@ -1090,7 +1114,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                                   ],
                                 ),
                               ),
-                              if (nextEvent == null && _isHomeContentLoading)
+                              if (nextEvent == null && _isLoadingFestivals)
                                 const SizedBox(
                                   width: 16.0,
                                   height: 16.0,
@@ -1161,7 +1185,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
           if (query.isEmpty) ...[
             if (_homeSubcategorySections.isEmpty &&
                 _homeGreetings.isEmpty &&
-                _isHomeContentLoading)
+                _isLoadingSubcategories)
               _buildCategorySectionsSkeleton(context)
             else if (_homeGreetings.isNotEmpty || _showHomeGreetingsFirst) ...[
               _buildHomeGreetingSections(context),
@@ -1627,15 +1651,33 @@ class _FestivalsScreenState extends State<FestivalsScreen>
               ),
               const SizedBox(width: 8.0),
               Expanded(
-                child: Text(
-                  _searchController.text.trim().isNotEmpty
-                      ? 'Search Results'
-                      : "Today's Posts",
-                  style: const TextStyle(
-                    fontSize: 16.0,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textNavy,
-                  ),
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        _searchController.text.trim().isNotEmpty
+                            ? 'Search Results'
+                            : "Today's Posts",
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 16.0,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textNavy,
+                        ),
+                      ),
+                    ),
+                    if (_isLoadingFestivals) ...[
+                      const SizedBox(width: 8.0),
+                      const SizedBox(
+                        width: 13.0,
+                        height: 13.0,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.0,
+                          color: Color(0xFF7C3AED),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               GestureDetector(
@@ -1667,7 +1709,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
 
         if (festivals.isEmpty &&
             _searchController.text.trim().isEmpty &&
-            _isHomeContentLoading)
+            _isLoadingFestivals)
           _buildTodayPostsSkeleton(context)
         else if (festivals.isEmpty)
           Padding(
@@ -2808,7 +2850,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
 
   Widget _buildHeroSection() {
     if (_heroSliders.isEmpty) {
-      if (!_isHomeContentLoading) {
+      if (!_isLoadingSliders) {
         return const SizedBox.shrink();
       }
       final isDesktop = isDesktopViewport(context);
