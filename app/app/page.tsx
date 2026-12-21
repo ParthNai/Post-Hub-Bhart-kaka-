@@ -5,59 +5,87 @@ import Link from "next/link";
 import { ExternalLink, Shield } from "lucide-react";
 import { AppShowcase } from "@/components/app/AppShowcase";
 import { AppLoginForm } from "@/components/app/AppLoginForm";
-import { MobileAppHomeScreen } from "@/components/mobile/MobileAppHomeScreen";
+import { MobileAppHomeScreen, type MobileHomeLayoutConfig } from "@/components/mobile/MobileAppHomeScreen";
 import { MobileAppPreloader } from "@/components/mobile/MobileAppPreloader";
 import { AppUser, clearAppUser, getAppUser, PRESET_DEMO_USERS, saveAppUser } from "@/lib/app-auth";
 import { PosterTemplate } from "@/lib/templates";
+
+interface AppRemoteConfigData {
+  preloader?: {
+    primaryColor?: string;
+    secondaryColor?: string;
+    durationMs?: number;
+    title?: string;
+    tagline?: string;
+    videoUrl?: string;
+    mediaType?: string;
+    skipButtonEnabled?: boolean;
+    backgroundColor?: string;
+  };
+  preloaderScreen?: {
+    spinnerColor?: string;
+    spinnerSecondaryColor?: string;
+    durationSeconds?: number;
+    appIcon?: { url?: string };
+    title?: string;
+    tagline?: string;
+    videoUrl?: string;
+    mediaType?: string;
+    skipButtonEnabled?: boolean;
+    backgroundColor?: string;
+  };
+  appBranding?: {
+    logoUrl?: string;
+    appIconUrl?: string;
+  };
+  templates?: PosterTemplate[];
+  screens?: {
+    home?: {
+      layoutConfig?: MobileHomeLayoutConfig;
+    };
+  };
+}
 
 export default function MobileAppRootPage() {
   // First page shows the animated Preloader / Splash Screen, then transitions to Login
   const [currentScreen, setCurrentScreen] = useState<"preloader" | "login" | "home">("preloader");
   const [activeUser, setActiveUser] = useState<AppUser | null>(null);
   const [templates, setTemplates] = useState<PosterTemplate[]>([]);
-  const [homeConfig, setHomeConfig] = useState<Record<string, any>>({});
-  const [appRemoteConfig, setAppRemoteConfig] = useState<Record<string, any> | null>(null);
+  const [isLoadingTemplates, setIsLoadingTemplates] = useState<boolean>(true);
+  const [homeConfig, setHomeConfig] = useState<MobileHomeLayoutConfig>({});
+  const [appRemoteConfig, setAppRemoteConfig] = useState<AppRemoteConfigData | null>(null);
 
   // Fetch templates and published screen configuration for the studio workspace
   useEffect(() => {
     let isMounted = true;
-    
-    // First try public app templates endpoint (works for all users without requiring admin cookie)
-    fetch("/api/app/templates")
+
+    const loadTemplates = fetch("/api/app/templates")
       .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
+      .then(async (data) => {
         if (isMounted && data && Array.isArray(data.templates) && data.templates.length > 0) {
           setTemplates(data.templates);
-        } else {
-          // Fallback to admin templates if logged in as admin
-          fetch("/api/admin/templates")
-            .then((res) => (res.ok ? res.json() : null))
-            .then((adminData) => {
-              if (isMounted && adminData && adminData.templates) {
-                setTemplates(adminData.templates);
-              }
-            })
-            .catch(() => {});
+          return;
+        }
+        const adminRes = await fetch("/api/admin/templates").catch(() => null);
+        const adminData = adminRes && adminRes.ok ? await adminRes.json().catch(() => null) : null;
+        if (isMounted && adminData && adminData.templates) {
+          setTemplates(adminData.templates);
         }
       })
-      .catch(() => {
-        // Fallback to admin templates
-        fetch("/api/admin/templates")
-          .then((res) => (res.ok ? res.json() : null))
-          .then((adminData) => {
-            if (isMounted && adminData && adminData.templates) {
-              setTemplates(adminData.templates);
-            }
-          })
-          .catch(() => {});
+      .catch(async () => {
+        const adminRes = await fetch("/api/admin/templates").catch(() => null);
+        const adminData = adminRes && adminRes.ok ? await adminRes.json().catch(() => null) : null;
+        if (isMounted && adminData && adminData.templates) {
+          setTemplates(adminData.templates);
+        }
       });
 
-    fetch("/api/app/config")
+    const loadConfig = fetch("/api/app/config")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (isMounted && data) {
           setAppRemoteConfig(data);
-          if (data.templates && (!templates || templates.length === 0)) {
+          if (data.templates) {
             setTemplates((prev) => (prev.length > 0 ? prev : data.templates));
           }
           if (data.screens && data.screens.home) {
@@ -68,6 +96,12 @@ export default function MobileAppRootPage() {
       .catch(() => {
         // Fallback handled gracefully
       });
+
+    Promise.allSettled([loadTemplates, loadConfig]).finally(() => {
+      if (isMounted) {
+        setIsLoadingTemplates(false);
+      }
+    });
 
     return () => {
       isMounted = false;
@@ -134,6 +168,7 @@ export default function MobileAppRootPage() {
         <MobileAppHomeScreen
           user={activeUser || PRESET_DEMO_USERS.creator}
           templates={templates}
+          isLoading={isLoadingTemplates}
           config={homeConfig}
           onSignOut={handleSignOut}
         />

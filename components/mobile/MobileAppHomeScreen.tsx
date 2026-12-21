@@ -15,16 +15,27 @@ import { AppUser } from "@/lib/app-auth";
 import { PosterTemplate } from "@/lib/templates";
 import { PosterArtwork } from "@/components/admin/templates/PosterArtwork";
 
+export interface MobileHomeLayoutConfig {
+  bannerVisible?: boolean;
+  bannerHeadline?: string;
+  bannerSubtitle?: string;
+  bannerBadge?: string;
+  primaryAccent?: string;
+  gridColumns?: number;
+}
+
 interface MobileAppHomeScreenProps {
   user: AppUser;
   templates: PosterTemplate[];
-  config?: Record<string, any>;
+  isLoading?: boolean;
+  config?: MobileHomeLayoutConfig;
   onSignOut: () => void;
 }
 
 export const MobileAppHomeScreen: React.FC<MobileAppHomeScreenProps> = ({
   user,
   templates,
+  isLoading = false,
   config,
   onSignOut,
 }) => {
@@ -38,7 +49,6 @@ export const MobileAppHomeScreen: React.FC<MobileAppHomeScreenProps> = ({
   const bannerSubtitle = config?.bannerSubtitle || "Choose a format below or start from 50,000+ templates.";
   const bannerBadge = config?.bannerBadge || "POST HUB CANVAS STUDIO";
   const primaryAccent = config?.primaryAccent || "#7956C9";
-  const gridColumns = config?.gridColumns || 2;
 
   // Extract dynamic categories from active templates
   const dynamicCategories = Array.from(new Set(templates.map((tpl) => tpl.category).filter(Boolean)));
@@ -238,26 +248,43 @@ export const MobileAppHomeScreen: React.FC<MobileAppHomeScreenProps> = ({
 
           {/* Categories Rail */}
           <div style={{ display: "flex", gap: "6px", marginBottom: "16px", overflowX: "auto" }}>
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                style={{
-                  padding: "6px 14px",
-                  borderRadius: "999px",
-                  border: selectedCategory === cat ? "1.5px solid #7956C9" : "1px solid #ECE7F0",
-                  backgroundColor: selectedCategory === cat ? "#F4F0FB" : "#FFFFFF",
-                  color: selectedCategory === cat ? "#7956C9" : "#6E687A",
-                  fontSize: "12px",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {cat}
-              </button>
-            ))}
+            {isLoading && templates.length === 0 ? (
+              [72, 92, 84, 78].map((w, idx) => (
+                <div
+                  key={idx}
+                  aria-hidden="true"
+                  style={{
+                    width: `${w}px`,
+                    height: "30px",
+                    borderRadius: "999px",
+                    backgroundColor: "#EFEAF8",
+                    flexShrink: 0,
+                    animation: "pulse 1.4s ease-in-out infinite",
+                  }}
+                />
+              ))
+            ) : (
+              categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat)}
+                  style={{
+                    padding: "6px 14px",
+                    borderRadius: "999px",
+                    border: selectedCategory === cat ? "1.5px solid #7956C9" : "1px solid #ECE7F0",
+                    backgroundColor: selectedCategory === cat ? "#F4F0FB" : "#FFFFFF",
+                    color: selectedCategory === cat ? "#7956C9" : "#6E687A",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {cat}
+                </button>
+              ))
+            )}
           </div>
 
           {/* Templates Feed Header */}
@@ -301,7 +328,73 @@ export const MobileAppHomeScreen: React.FC<MobileAppHomeScreenProps> = ({
               />
             )}
 
-            {filteredTemplates.length === 0 ? (
+            {isLoading && filteredTemplates.length === 0 ? (
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    padding: "10px 14px",
+                    backgroundColor: "#F4F0FB",
+                    borderRadius: "10px",
+                    color: "#543399",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                  }}
+                >
+                  <span
+                    style={{
+                      width: "14px",
+                      height: "14px",
+                      borderRadius: "50%",
+                      border: "2px solid #7956C9",
+                      borderTopColor: "transparent",
+                      display: "inline-block",
+                      animation: "spin 0.8s linear infinite",
+                    }}
+                  />
+                  <span>Loading festivals & categories...</span>
+                </div>
+                {[0, 1].map((idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      backgroundColor: "#FFFFFF",
+                      borderRadius: "14px",
+                      overflow: "hidden",
+                      border: "1px solid #ECE7F0",
+                    }}
+                  >
+                    <div
+                      style={{
+                        height: "220px",
+                        width: "100%",
+                        backgroundColor: "#F3EEF9",
+                        animation: "pulse 1.4s ease-in-out infinite",
+                      }}
+                    />
+                    <div style={{ padding: "12px 14px" }}>
+                      <div
+                        style={{
+                          height: "14px",
+                          width: "55%",
+                          borderRadius: "6px",
+                          backgroundColor: "#EFEAF8",
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+                <style>{`@keyframes spin{to{transform:rotate(360deg)}}@keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}`}</style>
+              </div>
+            ) : filteredTemplates.length === 0 ? (
               <div
                 style={{
                   padding: "30px 16px",

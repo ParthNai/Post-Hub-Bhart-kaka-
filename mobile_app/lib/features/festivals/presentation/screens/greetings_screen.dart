@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:panchayat_post/core/constants/app_colors.dart';
@@ -594,6 +595,43 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
     );
   }
 
+  Widget _buildGreetingNetworkImage(
+    String url, {
+    required BoxFit fit,
+    int? cacheWidth,
+    double errorIconSize = 24.0,
+  }) {
+    return Image.network(
+      url,
+      fit: fit,
+      cacheWidth: kIsWeb ? null : cacheWidth,
+      gaplessPlayback: true,
+      loadingBuilder: (context, child, loadingProgress) {
+        if (loadingProgress == null) return child;
+        return const ColoredBox(
+          color: Color(0xFFF1F5F9),
+          child: Center(
+            child: SizedBox(
+              width: 20.0,
+              height: 20.0,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.0,
+                color: Color(0xFF7C3AED),
+              ),
+            ),
+          ),
+        );
+      },
+      errorBuilder: (_, _, _) => Center(
+        child: Icon(
+          Icons.image_not_supported_outlined,
+          size: errorIconSize,
+          color: const Color(0xFF94A3B8),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDesktopGreetingsBody(
     BuildContext context,
     List<({
@@ -774,16 +812,10 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
                             children: [
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(12.0),
-                                child: Image.network(
+                                child: _buildGreetingNetworkImage(
                                   item.image.url,
                                   fit: BoxFit.cover,
                                   cacheWidth: 420,
-                                  errorBuilder: (_, _, _) => const Center(
-                                    child: Icon(
-                                      Icons.image_not_supported_outlined,
-                                      color: Color(0xFF94A3B8),
-                                    ),
-                                  ),
                                 ),
                               ),
                               if (isSelected)
@@ -950,17 +982,11 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
                         ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(18.0),
-                          child: Image.network(
+                          child: _buildGreetingNetworkImage(
                             selectedItem.image.url,
                             fit: BoxFit.contain,
                             cacheWidth: 720,
-                            errorBuilder: (_, _, _) => const Center(
-                              child: Icon(
-                                Icons.image_not_supported_outlined,
-                                size: 48,
-                                color: Color(0xFF94A3B8),
-                              ),
-                            ),
+                            errorIconSize: 48,
                           ),
                         ),
                       ),
@@ -1187,15 +1213,9 @@ class _GreetingsScreenState extends State<GreetingsScreen> {
                                   ),
                                   child: ClipRRect(
                                     borderRadius: BorderRadius.circular(16.0),
-                                    child: Image.network(
+                                    child: _buildGreetingNetworkImage(
                                       item.image.url,
                                       fit: BoxFit.contain,
-                                      errorBuilder: (_, _, _) => const Center(
-                                        child: Icon(
-                                          Icons.image_not_supported_outlined,
-                                          color: Color(0xFF94A3B8),
-                                        ),
-                                      ),
                                     ),
                                   ),
                                 ),
