@@ -95,6 +95,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
   List<HomeGreetingSection> _homeGreetings = const [];
   bool _showHomeGreetingsFirst = false;
   List<FestivalItem> _adminFestivals = const [];
+  bool _isHomeContentLoading = false;
 
   bool get _allowMemoryCache =>
       widget.festivalService == null && widget.homeContentService == null;
@@ -116,6 +117,8 @@ class _FestivalsScreenState extends State<FestivalsScreen>
       _showHomeGreetingsFirst = _memShowHomeGreetingsFirst;
       _exploreBlocked = _memExploreBlocked;
       _adminFestivals = _memAdminFestivals;
+    } else {
+      _isHomeContentLoading = true;
     }
     _loadUserProfile();
     _loadAdminFestivals();
@@ -144,6 +147,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
     required List<FestivalItem> festivals,
     required HomeExploreContent? homeContent,
     required bool exploreBlocked,
+    bool finishedLoading = true,
   }) {
     final mappedSliders = <Map<String, String>>[];
     final remoteConfig = AppConfigService.instance.config;
@@ -248,6 +252,12 @@ class _FestivalsScreenState extends State<FestivalsScreen>
         _showHomeGreetingsFirst = showHomeGreetingsFirst;
         _exploreBlocked = exploreBlocked;
         _adminFestivals = festivals;
+        if (finishedLoading ||
+            (mappedSliders.isNotEmpty &&
+                festivals.isNotEmpty &&
+                (subcategorySections.isNotEmpty || homeGreetings.isNotEmpty))) {
+          _isHomeContentLoading = false;
+        }
       });
     }
   }
@@ -287,6 +297,7 @@ class _FestivalsScreenState extends State<FestivalsScreen>
           festivals: cachedFestivals,
           homeContent: cachedHome,
           exploreBlocked: cachedHome?.blocked ?? false,
+          finishedLoading: cachedHome != null,
         );
       }
     }
@@ -297,31 +308,38 @@ class _FestivalsScreenState extends State<FestivalsScreen>
     HomeExploreContent? homeContent;
     bool exploreBlocked = false;
 
-    await Future.wait([
-      AppConfigService.instance.refreshConfig().catchError((_) => false),
-      AppConfigService.instance
-          .fetchAdminSliders()
-          .then((value) => slidersRaw = value)
-          .catchError((_) => const <Map<String, dynamic>>[]),
-      _festivalService
-          .fetchAdminFestivals()
-          .then((value) => festivals = value)
-          .catchError((_) => const <FestivalItem>[]),
-      homeSvc
-          .load()
-          .then<void>((value) {
-            homeContent = value;
-            exploreBlocked = value.blocked;
-          })
-          .catchError((_) {}),
-    ]);
+    try {
+      await Future.wait([
+        AppConfigService.instance.refreshConfig().catchError((_) => false),
+        AppConfigService.instance
+            .fetchAdminSliders()
+            .then((value) => slidersRaw = value)
+            .catchError((_) => const <Map<String, dynamic>>[]),
+        _festivalService
+            .fetchAdminFestivals()
+            .then((value) => festivals = value)
+            .catchError((_) => const <FestivalItem>[]),
+        homeSvc
+            .load()
+            .then<void>((value) {
+              homeContent = value;
+              exploreBlocked = value.blocked;
+            })
+            .catchError((_) {}),
+      ]);
 
-    _applyAdminExploreData(
-      slidersRaw: slidersRaw,
-      festivals: festivals,
-      homeContent: homeContent,
-      exploreBlocked: exploreBlocked,
-    );
+      _applyAdminExploreData(
+        slidersRaw: slidersRaw,
+        festivals: festivals,
+        homeContent: homeContent,
+        exploreBlocked: exploreBlocked,
+        finishedLoading: true,
+      );
+    } finally {
+      if (mounted && _isHomeContentLoading) {
+        setState(() => _isHomeContentLoading = false);
+      }
+    }
   }
 
   void _startHeroAutoScroll() {
@@ -915,7 +933,25 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                         ],
                       ),
                       const SizedBox(height: 12.0),
-                      if (trendingItems.isEmpty)
+                      if (trendingItems.isEmpty && _isHomeContentLoading)
+                        GridView.builder(
+                          key: const ValueKey('home_trending_loader'),
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: 4,
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                crossAxisSpacing: 10.0,
+                                mainAxisSpacing: 10.0,
+                                childAspectRatio: 0.78,
+                              ),
+                          itemBuilder: (_, idx) => _HomeSkeletonBox(
+                            borderRadius: 14.0,
+                            showLoaderIndicator: idx == 0,
+                          ),
+                        )
+                      else if (trendingItems.isEmpty)
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 20.0),
                           child: Center(
@@ -1028,7 +1064,10 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                                       ),
                                     ),
                                     Text(
-                                      nextEvent?.name ?? 'View Calendar',
+                                      nextEvent?.name ??
+                                          (_isHomeContentLoading
+                                              ? 'Loading next event...'
+                                              : 'View Calendar'),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
@@ -1051,11 +1090,21 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                                   ],
                                 ),
                               ),
-                              const Icon(
-                                Icons.arrow_forward_rounded,
-                                size: 16.0,
-                                color: Color(0xFF6D28D9),
-                              ),
+                              if (nextEvent == null && _isHomeContentLoading)
+                                const SizedBox(
+                                  width: 16.0,
+                                  height: 16.0,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.0,
+                                    color: Color(0xFF6D28D9),
+                                  ),
+                                )
+                              else
+                                const Icon(
+                                  Icons.arrow_forward_rounded,
+                                  size: 16.0,
+                                  color: Color(0xFF6D28D9),
+                                ),
                             ],
                           ),
                         ),
@@ -1110,7 +1159,11 @@ class _FestivalsScreenState extends State<FestivalsScreen>
 
           // F. Home Greetings & Category Subcategory Sections
           if (query.isEmpty) ...[
-            if (_homeGreetings.isNotEmpty || _showHomeGreetingsFirst) ...[
+            if (_homeSubcategorySections.isEmpty &&
+                _homeGreetings.isEmpty &&
+                _isHomeContentLoading)
+              _buildCategorySectionsSkeleton(context)
+            else if (_homeGreetings.isNotEmpty || _showHomeGreetingsFirst) ...[
               _buildHomeGreetingSections(context),
               _buildSubcategorySections(context),
             ] else ...[
@@ -1612,7 +1665,11 @@ class _FestivalsScreenState extends State<FestivalsScreen>
         ),
         const SizedBox(height: 12.0),
 
-        if (festivals.isEmpty)
+        if (festivals.isEmpty &&
+            _searchController.text.trim().isEmpty &&
+            _isHomeContentLoading)
+          _buildTodayPostsSkeleton(context)
+        else if (festivals.isEmpty)
           Padding(
             padding: const EdgeInsets.all(24.0),
             child: Center(
@@ -2525,6 +2582,154 @@ class _FestivalsScreenState extends State<FestivalsScreen>
 
   // --- Helper: Render admin URL or local asset image ---
 
+  Widget _buildNetworkImageWithLoader(
+    String url, {
+    double? width,
+    double? height,
+    BoxFit fit = BoxFit.cover,
+    int? cacheWidth,
+    double borderRadius = 8.0,
+  }) {
+    return Image.network(
+      url,
+      width: width,
+      height: height,
+      cacheWidth: kIsWeb ? null : cacheWidth,
+      fit: fit,
+      gaplessPlayback: true,
+      loadingBuilder: (context, child, loadingProgress) {
+        if (loadingProgress == null) return child;
+        return _HomeSkeletonBox(
+          width: width,
+          height: height,
+          borderRadius: borderRadius,
+          showLoaderIndicator: true,
+        );
+      },
+      errorBuilder: (ctx, err, stack) => Container(
+        width: width,
+        height: height,
+        color: const Color(0xFFF1F5F9),
+        child: const Center(
+          child: Icon(
+            Icons.image_outlined,
+            color: Color(0xFF94A3B8),
+            size: 28,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTodayPostsSkeleton(BuildContext context) {
+    final isDesktop = isDesktopViewport(context);
+    final circleSize = isDesktop ? 92.0 : 72.0;
+    final count = isDesktop ? 5 : 4;
+    final items = List.generate(
+      count,
+      (idx) => SizedBox(
+        width: isDesktop ? 100.0 : circleSize,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _HomeSkeletonBox(
+              width: circleSize,
+              height: circleSize,
+              borderRadius: circleSize / 2,
+              showLoaderIndicator: idx == 0,
+            ),
+            const SizedBox(height: 6.0),
+            const _HomeSkeletonBox(width: 60.0, height: 10.0, borderRadius: 5.0),
+          ],
+        ),
+      ),
+    );
+
+    if (isDesktop) {
+      return Padding(
+        key: const ValueKey('home_today_posts_loader'),
+        padding: const EdgeInsets.symmetric(horizontal: 20.0),
+        child: Wrap(spacing: 18.0, runSpacing: 14.0, children: items),
+      );
+    }
+
+    return SizedBox(
+      key: const ValueKey('home_today_posts_loader'),
+      height: 108.0,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 16.0),
+        itemCount: items.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 14.0),
+        itemBuilder: (_, idx) => items[idx],
+      ),
+    );
+  }
+
+  Widget _buildCategorySectionsSkeleton(BuildContext context) {
+    final isDesktop = isDesktopViewport(context);
+    final hPad = isDesktop ? 20.0 : 16.0;
+    final count = isDesktop ? 5 : 4;
+    final spacing = isDesktop ? 14.0 : 10.0;
+
+    return Padding(
+      key: const ValueKey('home_categories_loader'),
+      padding: EdgeInsets.symmetric(horizontal: hPad),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var sectionIdx = 0; sectionIdx < 2; sectionIdx++) ...[
+            Row(
+              children: [
+                Container(
+                  width: 4.0,
+                  height: 17.0,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDDD6FE),
+                    borderRadius: BorderRadius.circular(2.0),
+                  ),
+                ),
+                const SizedBox(width: 8.0),
+                _HomeSkeletonBox(
+                  width: sectionIdx == 0 ? 148.0 : 124.0,
+                  height: 16.0,
+                  borderRadius: 6.0,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12.0),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final maxW = constraints.maxWidth.isFinite
+                    ? constraints.maxWidth
+                    : MediaQuery.sizeOf(context).width - (hPad * 2);
+                final tileW = ((maxW - (spacing * (count - 1))) / count).clamp(
+                  56.0,
+                  isDesktop ? 136.0 : 88.0,
+                );
+                final tileH = tileW * 1.32;
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    for (var i = 0; i < count; i++)
+                      _HomeSkeletonBox(
+                        width: tileW,
+                        height: tileH,
+                        borderRadius: 12.0,
+                        showLoaderIndicator: sectionIdx == 0 && i == 0,
+                      ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 18.0),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildAdminImage(
     String src, {
     double? width,
@@ -2539,24 +2744,12 @@ class _FestivalsScreenState extends State<FestivalsScreen>
             : null);
     final isNetwork = src.startsWith('http://') || src.startsWith('https://');
     if (isNetwork) {
-      return Image.network(
+      return _buildNetworkImageWithLoader(
         src,
         width: width,
         height: height,
         cacheWidth: effectiveCacheWidth,
         fit: fit,
-        errorBuilder: (ctx, err, stack) => Container(
-          width: width,
-          height: height,
-          color: const Color(0xFFF1F5F9),
-          child: const Center(
-            child: Icon(
-              Icons.image_outlined,
-              color: Color(0xFF94A3B8),
-              size: 28,
-            ),
-          ),
-        ),
       );
     }
     if (src.startsWith('assets/')) {
@@ -2570,20 +2763,12 @@ class _FestivalsScreenState extends State<FestivalsScreen>
     }
     // Relative path â€” resolve via admin base URL
     final resolved = AppConfigService.instance.resolveMediaUrl(src);
-    return Image.network(
+    return _buildNetworkImageWithLoader(
       resolved,
       width: width,
       height: height,
       cacheWidth: effectiveCacheWidth,
       fit: fit,
-      errorBuilder: (ctx, err, stack) => Container(
-        width: width,
-        height: height,
-        color: const Color(0xFFF1F5F9),
-        child: const Center(
-          child: Icon(Icons.image_outlined, color: Color(0xFF94A3B8), size: 28),
-        ),
-      ),
     );
   }
 
@@ -2623,7 +2808,27 @@ class _FestivalsScreenState extends State<FestivalsScreen>
 
   Widget _buildHeroSection() {
     if (_heroSliders.isEmpty) {
-      return const SizedBox.shrink();
+      if (!_isHomeContentLoading) {
+        return const SizedBox.shrink();
+      }
+      final isDesktop = isDesktopViewport(context);
+      final heroHorizontalPad = isDesktop ? 20.0 : 12.0;
+      final heroHeight = isDesktop ? 270.0 : 210.0;
+      return Padding(
+        key: const ValueKey('home_hero_loader'),
+        padding: EdgeInsets.fromLTRB(
+          heroHorizontalPad,
+          6.0,
+          heroHorizontalPad,
+          6.0,
+        ),
+        child: _HomeSkeletonBox(
+          height: heroHeight,
+          borderRadius: 22.0,
+          showLoaderIndicator: true,
+          label: 'Loading featured banners...',
+        ),
+      );
     }
 
     final isDesktop = isDesktopViewport(context);
@@ -2685,8 +2890,20 @@ class _FestivalsScreenState extends State<FestivalsScreen>
                               width: double.infinity,
                               height: double.infinity,
                               fit: BoxFit.contain,
-                              cacheWidth: isDesktop ? 960 : 720,
+                              cacheWidth: kIsWeb
+                                  ? null
+                                  : (isDesktop ? 960 : 720),
                               gaplessPlayback: true,
+                              loadingBuilder:
+                                  (context, child, loadingProgress) {
+                                    if (loadingProgress == null) return child;
+                                    return const _HomeSkeletonBox(
+                                      width: double.infinity,
+                                      height: double.infinity,
+                                      borderRadius: 22.0,
+                                      showLoaderIndicator: true,
+                                    );
+                                  },
                               errorBuilder: (_, _, _) =>
                                   const SizedBox.shrink(),
                             ),
@@ -3792,6 +4009,97 @@ class _AutoPlayVideoThumbnailState extends State<_AutoPlayVideoThumbnail> {
           size: widget.iconSize,
         ),
       ),
+    );
+  }
+}
+
+/// Animated pulsing skeleton placeholder shown while Home sections or images load.
+class _HomeSkeletonBox extends StatefulWidget {
+  const _HomeSkeletonBox({
+    this.width,
+    this.height,
+    this.borderRadius = 12.0,
+    this.showLoaderIndicator = false,
+    this.label,
+  });
+
+  final double? width;
+  final double? height;
+  final double borderRadius;
+  final bool showLoaderIndicator;
+  final String? label;
+
+  @override
+  State<_HomeSkeletonBox> createState() => _HomeSkeletonBoxState();
+}
+
+class _HomeSkeletonBoxState extends State<_HomeSkeletonBox>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final color = Color.lerp(
+          const Color(0xFFF1F5F9),
+          const Color(0xFFE2E8F0),
+          _controller.value,
+        )!;
+        return Container(
+          width: widget.width,
+          height: widget.height,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(widget.borderRadius),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          alignment: Alignment.center,
+          child: child,
+        );
+      },
+      child: !widget.showLoaderIndicator
+          ? null
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(
+                  width: 22.0,
+                  height: 22.0,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: Color(0xFF7C3AED),
+                  ),
+                ),
+                if (widget.label != null) ...[
+                  const SizedBox(height: 10.0),
+                  Text(
+                    widget.label!,
+                    style: const TextStyle(
+                      fontSize: 12.0,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF64748B),
+                    ),
+                  ),
+                ],
+              ],
+            ),
     );
   }
 }
