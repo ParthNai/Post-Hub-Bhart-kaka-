@@ -1,15 +1,19 @@
-import 'dart:io';
 import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
-import 'package:panchayat_post/core/constants/app_assets.dart';
 import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
+import 'package:panchayat_post/core/platform/platform_file_helper.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/features/auth/data/auth_service.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_profile.dart';
 import 'package:panchayat_post/features/editor/data/services/design_storage_service.dart';
+import 'package:panchayat_post/features/editor/data/services/my_designs_archive_service.dart';
 import 'package:panchayat_post/features/editor/data/services/poster_export_service.dart';
 import 'package:panchayat_post/features/editor/domain/models/poster_template_project.dart';
+import 'package:panchayat_post/features/subscription/data/subscription_service.dart';
+import 'package:panchayat_post/features/subscription/presentation/widgets/subscription_badges.dart';
 
 /// Screen 13: Final Poster Preview, Download & Share
 /// Recreated with pixel-perfect reference fidelity from media_1795419839318_59d13792.jpg.
@@ -47,7 +51,8 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
 
   bool _isDownloading = false;
   bool _isSharing = false;
-  File? _lastExportedFile;
+  String? _lastExportedPath;
+  Uint8List? _lastExportedBytes;
 
   @override
   void initState() {
@@ -56,7 +61,9 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
     _exportService = widget.exportService ?? PosterExportService();
     _authService = widget.authService ?? AuthService();
 
-    _project = widget.initialProject ?? PosterTemplateProject.createDefaultNavratriProject();
+    _project =
+        widget.initialProject ??
+        PosterTemplateProject.createDefaultNavratriProject();
     _loadUserAndSave();
   }
 
@@ -84,7 +91,10 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
   }
 
   // --- ACTIONS: EXPORT & DOWNLOAD ---
-  Future<File?> _captureAndSaveFile({required String format, required bool highQuality}) async {
+  Future<String?> _captureAndSavePath({
+    required String format,
+    required bool highQuality,
+  }) async {
     final pixelRatio = highQuality ? 3.0 : 1.5;
     final Uint8List? bytes = await _exportService.captureBoundaryToBytes(
       _repaintBoundaryKey,
@@ -96,24 +106,45 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
     }
 
     final sanitizedTitle = _project.title.replaceAll(RegExp(r'\s+'), '_');
-    final filename = '${sanitizedTitle}_${DateTime.now().millisecondsSinceEpoch}';
+    final filename =
+        '${sanitizedTitle}_${DateTime.now().millisecondsSinceEpoch}';
 
-    final file = await _exportService.savePosterToFile(
+    final savedPath = await _exportService.savePosterAndGetPath(
       bytes: bytes,
       filename: filename,
       format: format,
     );
 
-    _lastExportedFile = file;
-    return file;
+    await MyDesignsArchiveService.instance.saveImageBytes(
+      bytes: bytes,
+      filename: filename,
+      extension: format.toLowerCase(),
+      title: _project.title,
+      category: _project.category,
+      userId: _currentUser?.userId ?? _project.userId,
+    );
+
+    _lastExportedPath = savedPath;
+    _lastExportedBytes = bytes;
+    return savedPath;
   }
+
+  String? _pendingDownloadRequestId;
+  String? _pendingShareRequestId;
 
   Future<void> _handleDownload() async {
     if (_isDownloading) return;
+    final allowed = await SubscriptionService.instance.checkDownloadGate(
+      context,
+    );
+    if (!allowed) return;
+    if (!mounted) return;
+    _pendingDownloadRequestId ??= SubscriptionService.instance
+        .generateRequestId();
     setState(() => _isDownloading = true);
 
     try {
-      final file = await _captureAndSaveFile(
+      final savedPath = await _captureAndSavePath(
         format: _selectedFormat,
         highQuality: _isHighQuality,
       );
@@ -121,13 +152,23 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
       if (!mounted) return;
       setState(() => _isDownloading = false);
 
-      if (file != null) {
-        final filename = file.path.split(Platform.pathSeparator).last;
+      if (savedPath != null) {
+        await SubscriptionService.instance.consumeCredit(
+          scope: 'poster_preview',
+          requestId: _pendingDownloadRequestId!,
+        );
+        _pendingDownloadRequestId = null;
+        if (!mounted) return;
+        final filename = extractFilenameFromPath(savedPath);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Row(
               children: [
-                const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20.0),
+                const Icon(
+                  Icons.check_circle_rounded,
+                  color: Colors.white,
+                  size: 20.0,
+                ),
                 const SizedBox(width: 8.0),
                 Expanded(
                   child: Text('Downloaded: $filename ($_selectedFormat)'),
@@ -136,7 +177,9 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
             ),
             backgroundColor: const Color(0xFF16A34A),
             behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12.0),
+            ),
           ),
         );
       } else {
@@ -163,11 +206,17 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
   // --- ACTIONS: SHARING ---
   Future<void> _handleShare({String? platform}) async {
     if (_isSharing) return;
+    final allowed = await SubscriptionService.instance.checkDownloadGate(
+      context,
+    );
+    if (!allowed) return;
+    if (!mounted) return;
+    _pendingShareRequestId ??= SubscriptionService.instance.generateRequestId();
     setState(() => _isSharing = true);
 
     try {
-      File? file = _lastExportedFile;
-      file ??= await _captureAndSaveFile(
+      String? savedPath = _lastExportedPath;
+      savedPath ??= await _captureAndSavePath(
         format: _selectedFormat,
         highQuality: _isHighQuality,
       );
@@ -175,13 +224,19 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
       if (!mounted) return;
       setState(() => _isSharing = false);
 
-      if (file != null) {
-        final caption = 'Check out this ${_project.title} poster created on Panchayat Post!';
-        await _exportService.sharePosterFile(
-          file: file,
-          text: caption,
+      if (savedPath != null) {
+        await _exportService.sharePosterBytesOrPath(
+          bytes: _lastExportedBytes,
+          filePath: savedPath,
+          filename: extractFilenameFromPath(savedPath).split('.').first,
+          format: _selectedFormat.toLowerCase(),
           platform: platform,
         );
+        await SubscriptionService.instance.consumeCredit(
+          scope: 'poster_preview_share',
+          requestId: _pendingShareRequestId!,
+        );
+        _pendingShareRequestId = null;
       }
     } catch (e) {
       if (mounted) {
@@ -211,12 +266,16 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
           children: [
             const Icon(Icons.copy_rounded, color: Colors.white, size: 18.0),
             const SizedBox(width: 8.0),
-            Expanded(child: Text('${s.duplicateCreatedSuccess} (${copy.title})')),
+            Expanded(
+              child: Text('${s.duplicateCreatedSuccess} (${copy.title})'),
+            ),
           ],
         ),
         backgroundColor: const Color(0xFF6D28D9),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12.0),
+        ),
       ),
     );
   }
@@ -228,7 +287,10 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
       barrierColor: Colors.black.withValues(alpha: 0.88),
       builder: (ctx) => Dialog(
         backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 24.0),
+        insetPadding: const EdgeInsets.symmetric(
+          horizontal: 16.0,
+          vertical: 24.0,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -236,7 +298,11 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
             Row(
               children: [
                 IconButton(
-                  icon: const Icon(Icons.close_rounded, color: Colors.white, size: 28.0),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: Colors.white,
+                    size: 28.0,
+                  ),
                   onPressed: () => Navigator.of(ctx).pop(),
                 ),
                 Expanded(
@@ -253,7 +319,11 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.download_rounded, color: Colors.white, size: 26.0),
+                  icon: const Icon(
+                    Icons.download_rounded,
+                    color: Colors.white,
+                    size: 26.0,
+                  ),
                   onPressed: () {
                     Navigator.of(ctx).pop();
                     _handleDownload();
@@ -274,7 +344,7 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(16.0),
                     child: AspectRatio(
-                      aspectRatio: 1.04,
+                      aspectRatio: 6 / 8,
                       child: _buildCanvasStack(),
                     ),
                   ),
@@ -289,12 +359,11 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
 
   // --- MORE OPTIONS SHEET ---
   void _openMoreOptionsSheet(AppStrings s) {
-    showModalBottomSheet(
+    showAdaptiveModalSheet<void>(
       context: context,
+      isScrollControlled: false,
+      desktopMaxWidth: 420.0,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20.0)),
-      ),
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 16.0),
@@ -302,24 +371,32 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(
-                child: Container(
-                  width: 40.0,
-                  height: 4.0,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFCBD5E1),
-                    borderRadius: BorderRadius.circular(2.0),
+              if (!isDesktopViewport(ctx)) ...[
+                Center(
+                  child: Container(
+                    width: 40.0,
+                    height: 4.0,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD5E1),
+                      borderRadius: BorderRadius.circular(2.0),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 16.0),
+                const SizedBox(height: 16.0),
+              ],
               Text(
                 _project.title,
-                style: const TextStyle(fontSize: 16.0, fontWeight: FontWeight.w800),
+                style: const TextStyle(
+                  fontSize: 16.0,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
               const SizedBox(height: 12.0),
               ListTile(
-                leading: const Icon(Icons.edit_rounded, color: Color(0xFF6D28D9)),
+                leading: const Icon(
+                  Icons.edit_rounded,
+                  color: Color(0xFF6D28D9),
+                ),
                 title: Text(s.editAction),
                 onTap: () {
                   Navigator.of(ctx).pop();
@@ -330,7 +407,10 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.copy_rounded, color: Color(0xFF6D28D9)),
+                leading: const Icon(
+                  Icons.copy_rounded,
+                  color: Color(0xFF6D28D9),
+                ),
                 title: Text(s.duplicateAction),
                 onTap: () {
                   Navigator.of(ctx).pop();
@@ -338,9 +418,14 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.info_outline_rounded, color: Color(0xFF64748B)),
+                leading: const Icon(
+                  Icons.info_outline_rounded,
+                  color: Color(0xFF64748B),
+                ),
                 title: const Text('Design Details'),
-                subtitle: Text('ID: ${_project.id} • Elements: ${_project.elements.length}'),
+                subtitle: Text(
+                  'ID: ${_project.id} • Elements: ${_project.elements.length}',
+                ),
                 onTap: () => Navigator.of(ctx).pop(),
               ),
             ],
@@ -352,75 +437,106 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s = LocaleScope.maybeOf(context)?.strings ??
+    final s =
+        LocaleScope.maybeOf(context)?.strings ??
         AppStrings.of(AppStrings.defaultLanguageCode);
+    final isDesktop = isDesktopViewport(context);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: SafeArea(
-        child: Column(
-          children: [
-            // 1. Top Header
-            _buildTopHeader(s),
-
-            // Scrollable Content
-            Expanded(
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        child: isDesktop
+            ? DesktopStudioWorkspace(
+                header: _buildTopHeader(s),
+                sidebarWidth: 440.0,
+                canvasPane: SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460.0),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildSuccessBanner(s),
+                        const SizedBox(height: 12.0),
+                        _buildPosterPreviewCard(),
+                      ],
+                    ),
+                  ),
+                ),
+                controlsPane: Column(
                   children: [
-                    const SizedBox(height: 10.0),
-
-                    // 2. Success Status Banner
-                    _buildSuccessBanner(s),
-                    const SizedBox(height: 12.0),
-
-                    // 3. Poster Preview Card
-                    _buildPosterPreviewCard(),
-                    const SizedBox(height: 12.0),
-
-                    // 4. Title & Metadata Row
-                    _buildTitleMetadataRow(s),
-                    const SizedBox(height: 12.0),
-
-                    // 5. Quick Action Toolbar
-                    _buildActionToolbar(s),
-                    const SizedBox(height: 12.0),
-
-                    // 6. Download Your Poster Section
-                    _buildDownloadSection(s),
-                    const SizedBox(height: 12.0),
-
-                    // 7. Share Your Creation Section
-                    _buildShareSection(s),
-                    const SizedBox(height: 12.0),
-
-                    // 8. Saved in My Designs Banner
-                    _buildSavedInMyDesignsBadge(s),
-                    const SizedBox(height: 24.0),
-
-                    // Bottom village footer decoration
-                    Opacity(
-                      opacity: 0.5,
-                      child: Image.asset(
-                        AppAssets.villageSilhouette,
-                        width: double.infinity,
-                        height: 50.0,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const SizedBox(height: 20.0),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(20.0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildTitleMetadataRow(s),
+                            const SizedBox(height: 14.0),
+                            _buildActionToolbar(s),
+                            const SizedBox(height: 14.0),
+                            _buildDownloadSection(s),
+                            const SizedBox(height: 14.0),
+                            _buildShareSection(s),
+                            const SizedBox(height: 14.0),
+                            _buildSavedInMyDesignsBadge(s),
+                          ],
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 16.0),
+                    _buildBottomActionBar(s),
                   ],
                 ),
-              ),
-            ),
+              )
+            : Column(
+                children: [
+                  // 1. Top Header
+                  _buildTopHeader(s),
 
-            // 9. Bottom Dual Action Bar
-            _buildBottomActionBar(s),
-          ],
-        ),
+                  // Scrollable Content
+                  Expanded(
+                    child: SingleChildScrollView(
+                      physics: const BouncingScrollPhysics(),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: 10.0),
+
+                          // 2. Success Status Banner
+                          _buildSuccessBanner(s),
+                          const SizedBox(height: 12.0),
+
+                          // 3. Poster Preview Card
+                          _buildPosterPreviewCard(),
+                          const SizedBox(height: 12.0),
+
+                          // 4. Title & Metadata Row
+                          _buildTitleMetadataRow(s),
+                          const SizedBox(height: 12.0),
+
+                          // 5. Quick Action Toolbar
+                          _buildActionToolbar(s),
+                          const SizedBox(height: 12.0),
+
+                          // 6. Download Your Poster Section
+                          _buildDownloadSection(s),
+                          const SizedBox(height: 12.0),
+
+                          // 7. Share Your Creation Section
+                          _buildShareSection(s),
+                          const SizedBox(height: 12.0),
+
+                          // 8. Saved in My Designs Banner
+                          _buildSavedInMyDesignsBadge(s),
+                          const SizedBox(height: 16.0),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  // 9. Bottom Dual Action Bar
+                  _buildBottomActionBar(s),
+                ],
+              ),
       ),
     );
   }
@@ -433,7 +549,9 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
       decoration: const BoxDecoration(
         color: Colors.white,
-        border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0), width: 0.8)),
+        border: Border(
+          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 0.8),
+        ),
       ),
       child: Row(
         children: [
@@ -617,7 +735,7 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(20.0),
         child: AspectRatio(
-          aspectRatio: 1.04,
+          aspectRatio: 6 / 8,
           child: GestureDetector(
             key: const ValueKey('poster_canvas_preview_gesture'),
             onTap: _openFullScreenPreview,
@@ -641,14 +759,19 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
         return Stack(
           fit: StackFit.expand,
           children: [
+            const ColoredBox(color: Colors.white),
             // Background Artwork
             Image.asset(
               _project.backgroundAsset,
-              fit: BoxFit.cover,
+              fit: BoxFit.contain,
               errorBuilder: (_, _, _) => Container(
                 color: _project.backgroundColor,
                 child: const Center(
-                  child: Icon(Icons.celebration_rounded, size: 48, color: Colors.white30),
+                  child: Icon(
+                    Icons.celebration_rounded,
+                    size: 48,
+                    color: Colors.white30,
+                  ),
                 ),
               ),
             ),
@@ -667,7 +790,9 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                     style: TextStyle(
                       fontFamily: element.fontFamily,
                       fontSize: element.fontSize * (w / 340.0),
-                      fontWeight: element.isBold ? FontWeight.w800 : FontWeight.w600,
+                      fontWeight: element.isBold
+                          ? FontWeight.w800
+                          : FontWeight.w600,
                       color: element.color,
                       shadows: [
                         Shadow(
@@ -680,6 +805,7 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                   ),
                 ),
               ),
+            const AppWatermarkOverlay(),
           ],
         );
       },
@@ -710,7 +836,10 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                 const SizedBox(height: 4.0),
                 Container(
                   key: const ValueKey('badge_custom_design'),
-                  padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 3.0),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8.0,
+                    vertical: 3.0,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xFFF3E8FF),
                     borderRadius: BorderRadius.circular(12.0),
@@ -718,7 +847,11 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.star_rounded, size: 12.0, color: Color(0xFF7C3AED)),
+                      const Icon(
+                        Icons.star_rounded,
+                        size: 12.0,
+                        color: Color(0xFF7C3AED),
+                      ),
                       const SizedBox(width: 4.0),
                       Text(
                         s.customDesignBadge,
@@ -761,7 +894,20 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
   }
 
   String _formatDate(DateTime dt) {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
     return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
   }
 
@@ -858,11 +1004,7 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
   }
 
   Widget _buildActionDivider() {
-    return Container(
-      height: 24.0,
-      width: 1.0,
-      color: const Color(0xFFE2E8F0),
-    );
+    return Container(height: 24.0, width: 1.0, color: const Color(0xFFE2E8F0));
   }
 
   // 6. Download Section
@@ -930,7 +1072,9 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(vertical: 6.0),
                       decoration: BoxDecoration(
-                        color: _selectedFormat == 'JPG' ? const Color(0xFF6D28D9) : Colors.transparent,
+                        color: _selectedFormat == 'JPG'
+                            ? const Color(0xFF6D28D9)
+                            : Colors.transparent,
                         borderRadius: BorderRadius.circular(10.0),
                       ),
                       child: Row(
@@ -939,7 +1083,9 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                           Icon(
                             Icons.image_outlined,
                             size: 15.0,
-                            color: _selectedFormat == 'JPG' ? Colors.white : const Color(0xFF475569),
+                            color: _selectedFormat == 'JPG'
+                                ? Colors.white
+                                : const Color(0xFF475569),
                           ),
                           const SizedBox(width: 4.0),
                           Text(
@@ -947,12 +1093,18 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                             style: TextStyle(
                               fontSize: 12.0,
                               fontWeight: FontWeight.w700,
-                              color: _selectedFormat == 'JPG' ? Colors.white : const Color(0xFF475569),
+                              color: _selectedFormat == 'JPG'
+                                  ? Colors.white
+                                  : const Color(0xFF475569),
                             ),
                           ),
                           if (_selectedFormat == 'JPG') ...[
                             const SizedBox(width: 4.0),
-                            const Icon(Icons.check_rounded, size: 14.0, color: Colors.white),
+                            const Icon(
+                              Icons.check_rounded,
+                              size: 14.0,
+                              color: Colors.white,
+                            ),
                           ],
                         ],
                       ),
@@ -971,7 +1123,9 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(vertical: 6.0),
                       decoration: BoxDecoration(
-                        color: _selectedFormat == 'PNG' ? const Color(0xFF6D28D9) : Colors.transparent,
+                        color: _selectedFormat == 'PNG'
+                            ? const Color(0xFF6D28D9)
+                            : Colors.transparent,
                         borderRadius: BorderRadius.circular(10.0),
                       ),
                       child: Row(
@@ -980,7 +1134,9 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                           Icon(
                             Icons.image_outlined,
                             size: 15.0,
-                            color: _selectedFormat == 'PNG' ? Colors.white : const Color(0xFF475569),
+                            color: _selectedFormat == 'PNG'
+                                ? Colors.white
+                                : const Color(0xFF475569),
                           ),
                           const SizedBox(width: 4.0),
                           Text(
@@ -988,12 +1144,18 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                             style: TextStyle(
                               fontSize: 12.0,
                               fontWeight: FontWeight.w700,
-                              color: _selectedFormat == 'PNG' ? Colors.white : const Color(0xFF475569),
+                              color: _selectedFormat == 'PNG'
+                                  ? Colors.white
+                                  : const Color(0xFF475569),
                             ),
                           ),
                           if (_selectedFormat == 'PNG') ...[
                             const SizedBox(width: 4.0),
-                            const Icon(Icons.check_rounded, size: 14.0, color: Colors.white),
+                            const Icon(
+                              Icons.check_rounded,
+                              size: 14.0,
+                              color: Colors.white,
+                            ),
                           ],
                         ],
                       ),
@@ -1015,7 +1177,8 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                   child: InkWell(
                     key: const ValueKey('high_quality_toggle'),
                     borderRadius: BorderRadius.circular(10.0),
-                    onTap: () => setState(() => _isHighQuality = !_isHighQuality),
+                    onTap: () =>
+                        setState(() => _isHighQuality = !_isHighQuality),
                     child: Container(
                       padding: const EdgeInsets.symmetric(vertical: 6.0),
                       child: Row(
@@ -1024,7 +1187,9 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                           Icon(
                             Icons.diamond_outlined,
                             size: 15.0,
-                            color: _isHighQuality ? const Color(0xFF6D28D9) : const Color(0xFF64748B),
+                            color: _isHighQuality
+                                ? const Color(0xFF6D28D9)
+                                : const Color(0xFF64748B),
                           ),
                           const SizedBox(width: 4.0),
                           Expanded(
@@ -1035,7 +1200,9 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
-                                color: _isHighQuality ? const Color(0xFF6D28D9) : const Color(0xFF475569),
+                                color: _isHighQuality
+                                    ? const Color(0xFF6D28D9)
+                                    : const Color(0xFF475569),
                               ),
                             ),
                           ),
@@ -1148,7 +1315,11 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                 key: 'share_instagram_button',
                 label: s.instagramAction,
                 gradient: const LinearGradient(
-                  colors: [Color(0xFF833AB4), Color(0xFFFD1D1D), Color(0xFFFCB045)],
+                  colors: [
+                    Color(0xFF833AB4),
+                    Color(0xFFFD1D1D),
+                    Color(0xFFFCB045),
+                  ],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
@@ -1271,7 +1442,9 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
       decoration: BoxDecoration(
         color: Colors.white,
-        border: const Border(top: BorderSide(color: Color(0xFFE2E8F0), width: 0.8)),
+        border: const Border(
+          top: BorderSide(color: Color(0xFFE2E8F0), width: 0.8),
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.04),
@@ -1290,7 +1463,10 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                 backgroundColor: Colors.white,
                 foregroundColor: const Color(0xFF1E293B),
                 side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
-                padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 11.0),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8.0,
+                  vertical: 11.0,
+                ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(24.0),
                 ),
@@ -1328,7 +1504,10 @@ class _PosterPreviewScreenState extends State<PosterPreviewScreen> {
                 backgroundColor: const Color(0xFF6D28D9),
                 foregroundColor: Colors.white,
                 elevation: 3.0,
-                padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 11.0),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8.0,
+                  vertical: 11.0,
+                ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(24.0),
                 ),

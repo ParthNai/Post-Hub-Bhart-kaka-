@@ -3,6 +3,7 @@ import 'package:panchayat_post/core/constants/app_assets.dart';
 import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/features/auth/data/auth_service.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_profile.dart';
 import 'package:panchayat_post/features/editor/data/services/design_storage_service.dart';
@@ -29,7 +30,8 @@ class FinalPosterPreviewScreen extends StatefulWidget {
   final AuthService? authService;
 
   @override
-  State<FinalPosterPreviewScreen> createState() => _FinalPosterPreviewScreenState();
+  State<FinalPosterPreviewScreen> createState() =>
+      _FinalPosterPreviewScreenState();
 }
 
 class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
@@ -101,29 +103,54 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
   // ─── REAL QUALITY CHECK ENGINE ────────────────────────────────────────────
   void _executeFullQualityCheck() {
     // 1. Text Visibility: Check that required texts exist and have valid coordinates
-    final textElements = _project.elements.where((e) => e.type == PosterElementType.text).toList();
-    final hasValidTexts = textElements.isNotEmpty &&
-        textElements.every((e) => e.text.trim().isNotEmpty && e.x >= 0.0 && e.x <= 1.0 && e.y >= 0.0 && e.y <= 1.0);
+    final textElements = _project.elements
+        .where((e) => e.type == PosterElementType.text)
+        .toList();
+    final hasValidTexts =
+        textElements.isNotEmpty &&
+        textElements.every(
+          (e) =>
+              e.text.trim().isNotEmpty &&
+              e.x >= 0.0 &&
+              e.x <= 1.0 &&
+              e.y >= 0.0 &&
+              e.y <= 1.0,
+        );
 
     // 2. Image Quality: Check background and image references are non-empty
     final hasValidBg = _project.backgroundAsset.isNotEmpty;
-    final imageElements = _project.elements.where((e) => e.type == PosterElementType.image).toList();
-    final hasValidImages = hasValidBg && imageElements.every((e) => e.imageAsset != null && e.imageAsset!.isNotEmpty);
+    final imageElements = _project.elements
+        .where((e) => e.type == PosterElementType.image)
+        .toList();
+    final hasValidImages =
+        hasValidBg &&
+        imageElements.every(
+          (e) => e.imageAsset != null && e.imageAsset!.isNotEmpty,
+        );
 
     // 3. Logo Placement: Check that logo exists and within canvas margins
-    final hasLogo = imageElements.any((e) => e.id.contains('logo') || (e.imageAsset?.contains('logo') ?? false)) ||
+    final hasLogo =
+        imageElements.any(
+          (e) =>
+              e.id.contains('logo') ||
+              (e.imageAsset?.contains('logo') ?? false),
+        ) ||
         _project.backgroundAsset.isNotEmpty;
 
     // 4. Layout Alignment: Check that elements are within canvas boundary
-    final allInBounds = _project.elements.every((e) => e.x >= 0.0 && e.x <= 1.0 && e.y >= 0.0 && e.y <= 1.0);
+    final allInBounds = _project.elements.every(
+      (e) => e.x >= 0.0 && e.x <= 1.0 && e.y >= 0.0 && e.y <= 1.0,
+    );
 
     // 5. Contact Info: Check contact elements exist
-    final hasContact = _project.elements.any((e) =>
-        e.id.contains('contact') ||
-        e.id.contains('phone') ||
-        e.id.contains('author') ||
-        e.text.contains('+91') ||
-        e.text.contains('@'));
+    final hasContact = _project.elements.any(
+      (e) =>
+          e.id.contains('contact') ||
+          e.id.contains('phone') ||
+          e.id.contains('author') ||
+          e.text.contains('+91') ||
+          e.text.contains('@'),
+    );
 
     setState(() {
       _textVisibilityStatus = hasValidTexts;
@@ -170,7 +197,10 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
       builder: (ctx) {
         return Dialog(
           backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 20.0),
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 16.0,
+            vertical: 20.0,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -178,24 +208,31 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
                 alignment: Alignment.topRight,
                 child: IconButton(
                   key: const ValueKey('btn_close_full_screen'),
-                  icon: const Icon(Icons.close_rounded, color: Colors.white, size: 28.0),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: Colors.white,
+                    size: 28.0,
+                  ),
                   onPressed: () => Navigator.of(ctx).pop(),
                 ),
               ),
               ClipRRect(
                 borderRadius: BorderRadius.circular(20.0),
                 child: AspectRatio(
-                  aspectRatio: 0.76,
+                  aspectRatio: 6 / 8,
                   child: Stack(
                     children: [
                       Positioned.fill(
                         child: Image.asset(
                           _project.backgroundAsset,
                           fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) => Container(color: _project.backgroundColor),
+                          errorBuilder: (context, error, stackTrace) =>
+                              Container(color: _project.backgroundColor),
                         ),
                       ),
-                      ..._project.elements.where((e) => e.isVisible).map((elem) {
+                      ..._project.elements.where((e) => e.isVisible).map((
+                        elem,
+                      ) {
                         return _buildElementWidget(elem);
                       }),
                     ],
@@ -237,7 +274,8 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
   // ─── CONTINUE TO EXPORT ───────────────────────────────────────────────────
   void _continueToExport() {
     // Navigate to Screen 20 Export Poster settings workflow
-    Navigator.of(context).pushNamed(AppRoutes.exportPoster, arguments: _project);
+    Navigator.of(context)
+        .pushNamed(AppRoutes.exportPoster, arguments: _project);
   }
 
   @override
@@ -247,45 +285,79 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
     return Scaffold(
       backgroundColor: _kBg,
       body: SafeArea(
-        child: Column(
-          children: [
-            // 1. Top Header Bar
-            _buildTopHeaderBar(s),
-
-            // 2. Main Scrollable Content
-            Expanded(
-              child: SingleChildScrollView(
-                physics: const ClampingScrollPhysics(),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
+        child: isDesktopViewport(context)
+            ? DesktopStudioWorkspace(
+                header: _buildTopHeaderBar(s),
+                sidebarWidth: 420.0,
+                canvasPane: SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460.0),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildPosterPreviewCard(),
+                        const SizedBox(height: 12.0),
+                        _buildPreviewControlsBar(s),
+                      ],
+                    ),
+                  ),
+                ),
+                controlsPane: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20.0),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Poster Preview Canvas Card
-                      _buildPosterPreviewCard(),
-                      const SizedBox(height: 12.0),
-
-                      // Zoom & Preview Controls Bar
-                      _buildPreviewControlsBar(s),
-                      const SizedBox(height: 12.0),
-
-                      // Quality Check Card
                       _buildQualityCheckCard(s),
-                      const SizedBox(height: 12.0),
-
-                      // Poster Information Card
+                      const SizedBox(height: 14.0),
                       _buildPosterInformationCard(s),
-                      const SizedBox(height: 16.0),
-
-                      // Bottom Action Buttons Row
+                      const SizedBox(height: 18.0),
                       _buildBottomActionsRow(s),
-                      const SizedBox(height: 16.0),
                     ],
                   ),
                 ),
+              )
+            : Column(
+                children: [
+                  // 1. Top Header Bar
+                  _buildTopHeaderBar(s),
+
+                  // 2. Main Scrollable Content
+                  Expanded(
+                    child: SingleChildScrollView(
+                      physics: const ClampingScrollPhysics(),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14.0,
+                          vertical: 8.0,
+                        ),
+                        child: Column(
+                          children: [
+                            // Poster Preview Canvas Card
+                            _buildPosterPreviewCard(),
+                            const SizedBox(height: 12.0),
+
+                            // Zoom & Preview Controls Bar
+                            _buildPreviewControlsBar(s),
+                            const SizedBox(height: 12.0),
+
+                            // Quality Check Card
+                            _buildQualityCheckCard(s),
+                            const SizedBox(height: 12.0),
+
+                            // Poster Information Card
+                            _buildPosterInformationCard(s),
+                            const SizedBox(height: 16.0),
+
+                            // Bottom Action Buttons Row
+                            _buildBottomActionsRow(s),
+                            const SizedBox(height: 16.0),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -408,12 +480,16 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
                     Image.asset(
                       _project.backgroundAsset,
                       fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) => Container(color: _project.backgroundColor),
+                      errorBuilder: (context, error, stackTrace) =>
+                          Container(color: _project.backgroundColor),
                     ),
 
                     // Pristine Elements (no selection borders or handles)
                     ..._project.elements.where((e) => e.isVisible).map((elem) {
-                      return _buildElementWidget(elem, canvasSize: Size(canvasWidth, canvasHeight));
+                      return _buildElementWidget(
+                        elem,
+                        canvasSize: Size(canvasWidth, canvasHeight),
+                      );
                     }),
                   ],
                 ),
@@ -433,10 +509,12 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
         width: elem.width ?? 48.0,
         height: elem.height ?? 48.0,
         fit: BoxFit.contain,
-        errorBuilder: (context, error, stackTrace) => const Icon(Icons.image, size: 40.0, color: _kTextSecondary),
+        errorBuilder: (context, error, stackTrace) =>
+            const Icon(Icons.image, size: 40.0, color: _kTextSecondary),
       );
     } else {
-      if (elem.secondaryText != null && elem.text.contains(elem.secondaryText!)) {
+      if (elem.secondaryText != null &&
+          elem.text.contains(elem.secondaryText!)) {
         final parts = elem.text.split(elem.secondaryText!);
         content = Text.rich(
           TextSpan(
@@ -541,11 +619,7 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
   }
 
   Widget _buildDivider() {
-    return Container(
-      width: 1.0,
-      height: 24.0,
-      color: _kBorder,
-    );
+    return Container(width: 1.0, height: 24.0, color: _kBorder);
   }
 
   Widget _buildControlItem({
@@ -699,7 +773,14 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
         children: [
           const Icon(Icons.check_circle_rounded, size: 16.0, color: _kGreen),
           const SizedBox(width: 6.0),
-          Text(s.passedStatus, style: const TextStyle(fontSize: 12.0, fontWeight: FontWeight.w700, color: _kGreen)),
+          Text(
+            s.passedStatus,
+            style: const TextStyle(
+              fontSize: 12.0,
+              fontWeight: FontWeight.w700,
+              color: _kGreen,
+            ),
+          ),
         ],
       );
     } else if (status == false) {
@@ -714,10 +795,24 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
               shape: BoxShape.circle,
             ),
             alignment: Alignment.center,
-            child: const Text('!', style: TextStyle(color: Colors.white, fontSize: 10.0, fontWeight: FontWeight.w800)),
+            child: const Text(
+              '!',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 10.0,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
           ),
           const SizedBox(width: 6.0),
-          Text(s.readyToReviewStatus, style: const TextStyle(fontSize: 12.0, fontWeight: FontWeight.w600, color: _kTextPrimary)),
+          Text(
+            s.readyToReviewStatus,
+            style: const TextStyle(
+              fontSize: 12.0,
+              fontWeight: FontWeight.w600,
+              color: _kTextPrimary,
+            ),
+          ),
         ],
       );
     } else {
@@ -732,10 +827,24 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
               shape: BoxShape.circle,
             ),
             alignment: Alignment.center,
-            child: const Text('-', style: TextStyle(color: Colors.white, fontSize: 12.0, fontWeight: FontWeight.w800)),
+            child: const Text(
+              '-',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 12.0,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
           ),
           const SizedBox(width: 6.0),
-          Text(s.notCheckedStatus, style: const TextStyle(fontSize: 12.0, fontWeight: FontWeight.w600, color: _kTextSecondary)),
+          Text(
+            s.notCheckedStatus,
+            style: const TextStyle(
+              fontSize: 12.0,
+              fontWeight: FontWeight.w600,
+              color: _kTextSecondary,
+            ),
+          ),
         ],
       );
     }
@@ -748,7 +857,11 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
             width: 22.0,
             child: Text(
               iconText,
-              style: const TextStyle(fontSize: 14.0, fontWeight: FontWeight.w700, color: _kTextPrimary),
+              style: const TextStyle(
+                fontSize: 14.0,
+                fontWeight: FontWeight.w700,
+                color: _kTextPrimary,
+              ),
             ),
           )
         else
@@ -821,7 +934,9 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
           _buildInfoRow(
             icon: Icons.description_outlined,
             label: s.templateNameLabel,
-            value: _project.title.isNotEmpty ? _project.title : 'Republic Day Celebration',
+            value: _project.title.isNotEmpty
+                ? _project.title
+                : 'Republic Day Celebration',
           ),
           const SizedBox(height: 8.0),
 
@@ -865,17 +980,28 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
           width: 110.0,
           child: Text(
             label,
-            style: const TextStyle(fontSize: 12.0, fontWeight: FontWeight.w500, color: _kTextPrimary),
+            style: const TextStyle(
+              fontSize: 12.0,
+              fontWeight: FontWeight.w500,
+              color: _kTextPrimary,
+            ),
           ),
         ),
-        const Text(':', style: TextStyle(color: _kTextSecondary, fontWeight: FontWeight.w600)),
+        const Text(
+          ':',
+          style: TextStyle(color: _kTextSecondary, fontWeight: FontWeight.w600),
+        ),
         const SizedBox(width: 14.0),
         Expanded(
           child: Text(
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 12.0, fontWeight: FontWeight.w700, color: _kTextPrimary),
+            style: const TextStyle(
+              fontSize: 12.0,
+              fontWeight: FontWeight.w700,
+              color: _kTextPrimary,
+            ),
           ),
         ),
       ],
@@ -896,7 +1022,9 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
               side: const BorderSide(color: _kBorder),
               elevation: 0,
               padding: const EdgeInsets.symmetric(vertical: 13.0),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14.0)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14.0),
+              ),
               backgroundColor: _kSurface,
             ),
             icon: const Icon(Icons.edit_outlined, size: 16.0),
@@ -904,7 +1032,10 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
               s.editAgainButton,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12.0, fontWeight: FontWeight.w700),
+              style: const TextStyle(
+                fontSize: 12.0,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             onPressed: _editAgain,
           ),
@@ -921,21 +1052,29 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
               side: const BorderSide(color: _kBorder),
               elevation: 0,
               padding: const EdgeInsets.symmetric(vertical: 13.0),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14.0)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14.0),
+              ),
               backgroundColor: _kSurface,
             ),
             icon: _isSaving
                 ? const SizedBox(
                     width: 14.0,
                     height: 14.0,
-                    child: CircularProgressIndicator(strokeWidth: 2.0, color: _kPrimaryOrange),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.0,
+                      color: _kPrimaryOrange,
+                    ),
                   )
                 : const Icon(Icons.save_outlined, size: 16.0),
             label: Text(
               s.saveDraftButton,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12.0, fontWeight: FontWeight.w700),
+              style: const TextStyle(
+                fontSize: 12.0,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             onPressed: _isSaving ? null : _saveDraft,
           ),
@@ -952,14 +1091,19 @@ class _FinalPosterPreviewScreenState extends State<FinalPosterPreviewScreen> {
               foregroundColor: Colors.white,
               elevation: 2.0,
               padding: const EdgeInsets.symmetric(vertical: 13.0),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14.0)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14.0),
+              ),
             ),
             icon: const Icon(Icons.file_upload_outlined, size: 18.0),
             label: Text(
               s.continueToExportButton,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             onPressed: _continueToExport,
           ),

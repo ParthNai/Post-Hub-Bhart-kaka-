@@ -30,7 +30,11 @@ void main() {
                 {
                   'subcategoryName': 'Admin template',
                   'images': [
-                    {'path': 'uploaded/image/template.png'},
+                    {
+                      'path': 'uploaded/image/template.png',
+                      'width': 900,
+                      'height': 1200,
+                    },
                   ],
                 },
               ],
@@ -60,6 +64,8 @@ void main() {
       expect(content.templates, hasLength(1));
       expect(content.templates.single.title, 'Admin template');
       expect(content.templates.single.imageUrl, 'uploaded/image/template.png');
+      expect(content.subcategories.single.images.single.imageWidth, 900);
+      expect(content.subcategories.single.images.single.imageHeight, 1200);
       expect(content.festivals, hasLength(1));
       expect(content.festivals.single.title, 'Admin festival');
       expect(content.festivals.single.imageUrl, 'uploaded/image/festival.png');

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:panchayat_post/core/constants/app_colors.dart';
 
 /// Reusable input field matching the Panchayat Post authentication screens:
@@ -19,6 +20,7 @@ class AuthTextField extends StatelessWidget {
     this.textInputAction,
     this.validator,
     this.onChanged,
+    this.inputFormatters,
     this.helperText,
     this.errorText,
     this.autofillHints,
@@ -35,6 +37,7 @@ class AuthTextField extends StatelessWidget {
   final TextInputAction? textInputAction;
   final String? Function(String?)? validator;
   final ValueChanged<String>? onChanged;
+  final List<TextInputFormatter>? inputFormatters;
   final String? helperText;
   final String? errorText;
   final Iterable<String>? autofillHints;
@@ -76,6 +79,7 @@ class AuthTextField extends StatelessWidget {
           textInputAction: textInputAction,
           validator: validator,
           onChanged: onChanged,
+          inputFormatters: inputFormatters,
           autofillHints: autofillHints,
           style: const TextStyle(
             fontSize: 15.0,
@@ -91,41 +95,65 @@ class AuthTextField extends StatelessWidget {
             ),
             filled: true,
             fillColor: Colors.white,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16.0,
+              vertical: 14.0,
+            ),
             prefixIcon: prefixWidget != null
                 ? Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14.0),
                     child: prefixWidget,
                   )
                 : null,
-            prefixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 44,
+              minHeight: 44,
+            ),
             suffixIcon: suffixWidget != null
                 ? Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10.0),
                     child: suffixWidget,
                   )
                 : null,
-            suffixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            suffixIconConstraints: const BoxConstraints(
+              minWidth: 44,
+              minHeight: 44,
+            ),
             errorText: errorText,
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12.0),
-              borderSide: const BorderSide(color: Color(0xFFE2E8F0), width: 1.2),
+              borderSide: const BorderSide(
+                color: Color(0xFFE2E8F0),
+                width: 1.2,
+              ),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12.0),
-              borderSide: const BorderSide(color: Color(0xFFE2E8F0), width: 1.2),
+              borderSide: const BorderSide(
+                color: Color(0xFFE2E8F0),
+                width: 1.2,
+              ),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12.0),
-              borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.8),
+              borderSide: const BorderSide(
+                color: AppColors.primaryBlue,
+                width: 1.8,
+              ),
             ),
             errorBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12.0),
-              borderSide: const BorderSide(color: Color(0xFFEF4444), width: 1.2),
+              borderSide: const BorderSide(
+                color: Color(0xFFEF4444),
+                width: 1.2,
+              ),
             ),
             focusedErrorBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12.0),
-              borderSide: const BorderSide(color: Color(0xFFEF4444), width: 1.8),
+              borderSide: const BorderSide(
+                color: Color(0xFFEF4444),
+                width: 1.8,
+              ),
             ),
           ),
         ),

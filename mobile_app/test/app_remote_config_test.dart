@@ -1,9 +1,36 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:panchayat_post/core/models/app_remote_config.dart';
+import 'package:panchayat_post/core/services/app_config_service.dart';
 import 'package:panchayat_post/core/theme/app_theme.dart';
 
 void main() {
+  test('resolves loopback media URLs against the active server', () {
+    final service = AppConfigService.instance;
+
+    expect(
+      service.resolveMediaUrl(
+        'http://127.0.0.1:4000/uploaded/image/userPhotos/cutout.png',
+        baseUrlOverride: 'https://panchayat.example',
+      ),
+      'https://panchayat.example/uploaded/image/userPhotos/cutout.png',
+    );
+    expect(
+      service.resolveMediaUrl(
+        '/uploaded/image/userPhotos/cutout.png',
+        baseUrlOverride: 'https://panchayat.example',
+      ),
+      'https://panchayat.example/uploaded/image/userPhotos/cutout.png',
+    );
+    expect(
+      service.resolveMediaUrl(
+        'http://127.0.0.1:4000/uploaded/image/userPhotos/cutout.png',
+        baseUrlOverride: 'http://127.0.0.1:4000',
+      ),
+      'http://127.0.0.1:4000/uploaded/image/userPhotos/cutout.png',
+    );
+  });
+
   test('parses admin theme and announcement hero image settings', () {
     final config = AppRemoteConfig.fromJson({
       'data': {

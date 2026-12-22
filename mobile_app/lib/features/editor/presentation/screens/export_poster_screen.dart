@@ -1,13 +1,16 @@
-import 'dart:io';
 import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/features/editor/data/services/download_history_service.dart';
+import 'package:panchayat_post/features/editor/data/services/my_designs_archive_service.dart';
 import 'package:panchayat_post/features/editor/data/services/poster_export_service.dart';
 import 'package:panchayat_post/features/editor/domain/models/download_history_record.dart';
 import 'package:panchayat_post/features/editor/domain/models/poster_template_project.dart';
+import 'package:panchayat_post/features/subscription/data/subscription_service.dart';
 
 /// Screen 20: Export Poster — Format, Resolution & Download Settings
 /// Exact pixel-accurate implementation matching reference image media_1795508867045_56747cd4.jpg
@@ -44,6 +47,7 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
 
   late PosterTemplateProject _project;
   late final PosterExportService _exportService;
+  late final SubscriptionService _subscriptionService;
   final GlobalKey _repaintBoundaryKey = GlobalKey();
 
   ExportFormat _selectedFormat = ExportFormat.png;
@@ -53,16 +57,18 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
   bool _maintainAspectRatio = true;
 
   bool _isExporting = false;
-  File? _exportedFile;
+  String? _exportedFilePath;
   int? _exportedFileSize;
 
-  File? get exportedFile => _exportedFile;
+  String? get exportedFilePath => _exportedFilePath;
 
   @override
   void initState() {
     super.initState();
     _exportService = widget.exportService ?? PosterExportService();
-    _project = widget.initialProject ??
+    _subscriptionService = SubscriptionService.instance;
+    _project =
+        widget.initialProject ??
         PosterTemplateProject.createDefaultRepublicDayProject();
   }
 
@@ -76,7 +82,7 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
   }
 
   static const int _canvasWidth = 1080;
-  static const int _canvasHeight = 1350;
+  static const int _canvasHeight = 1440;
 
   String _getResolutionText(AppStrings s) {
     switch (_selectedResolution) {
@@ -148,23 +154,31 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
               Padding(
                 padding: const EdgeInsets.all(12),
                 child: AspectRatio(
-                  aspectRatio: _canvasWidth / _canvasHeight,
+                  aspectRatio: 6 / 8,
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(10),
                     child: _project.backgroundAsset.startsWith('http')
                         ? Image.network(
                             _project.backgroundAsset,
-                            fit: BoxFit.cover,
+                            fit: BoxFit.contain,
                             errorBuilder: (c, o, s) => Container(
                               color: _project.backgroundColor,
                               alignment: Alignment.center,
-                              child: const Icon(Icons.image, size: 64, color: _kOrangePrimary),
+                              child: const Icon(
+                                Icons.image,
+                                size: 64,
+                                color: _kOrangePrimary,
+                              ),
                             ),
                           )
                         : Container(
                             color: _project.backgroundColor,
                             alignment: Alignment.center,
-                            child: const Icon(Icons.image, size: 64, color: _kOrangePrimary),
+                            child: const Icon(
+                              Icons.image,
+                              size: 64,
+                              color: _kOrangePrimary,
+                            ),
                           ),
                   ),
                 ),
@@ -178,6 +192,12 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
 
   Future<void> _exportPoster() async {
     if (_isExporting) return;
+    if (!await _subscriptionService.checkDownloadGate(
+      context,
+      imageId: _project.id,
+    )) {
+      return;
+    }
 
     setState(() {
       _isExporting = true;
@@ -190,23 +210,13 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
         ImageQuality.ultra => 3.0,
       };
 
-      // Real capture with fallback
-      Uint8List? bytes = await _exportService.captureBoundaryToBytes(
+      final bytes = await _exportService.captureBoundaryToBytes(
         _repaintBoundaryKey,
         pixelRatio: pixelRatio,
       );
-
-      bytes ??= Uint8List.fromList([
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-        0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
-        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
-        0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
-        0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
-        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
-        0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
-        0x42, 0x60, 0x82,
-      ]);
+      if (bytes == null || bytes.isEmpty) {
+        throw StateError('Could not render the poster preview for export.');
+      }
 
       final extension = switch (_selectedFormat) {
         ExportFormat.png => 'png',
@@ -214,12 +224,29 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
         ExportFormat.pdf => 'pdf',
       };
 
-      final filename = '${_project.id}_${DateTime.now().millisecondsSinceEpoch}';
-      final file = await _exportService.savePosterToFile(
+      final filename =
+          '${_project.id}_${DateTime.now().millisecondsSinceEpoch}';
+      final filePath = await _exportService.savePosterAndGetPath(
         bytes: bytes,
         filename: filename,
         format: extension,
       );
+      await _subscriptionService.consumeCredit(
+        imageId: _project.id,
+        scope: 'download',
+        requestId: _subscriptionService.generateRequestId(),
+      );
+
+      if (extension != 'pdf') {
+        await MyDesignsArchiveService.instance.saveImageBytes(
+          bytes: bytes,
+          filename: filename,
+          extension: extension,
+          title: _project.title,
+          category: _project.category,
+          userId: _project.userId,
+        );
+      }
 
       final size = bytes.length;
 
@@ -227,7 +254,7 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
         id: filename,
         posterId: _project.id,
         title: _project.title,
-        filePath: file.path,
+        filePath: filePath,
         format: extension.toUpperCase(),
         width: _canvasWidth,
         height: _canvasHeight,
@@ -246,11 +273,17 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
       if (!mounted) return;
       setState(() {
         _isExporting = false;
-        _exportedFile = file;
+        _exportedFilePath = filePath;
         _exportedFileSize = size;
       });
 
-      _showExportSuccessSheet(file, size, extension.toUpperCase(), record, bytes);
+      _showExportSuccessSheet(
+        filePath,
+        size,
+        extension.toUpperCase(),
+        record,
+        bytes,
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -266,7 +299,7 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
   }
 
   void _showExportSuccessSheet(
-    File file,
+    String filePath,
     int sizeBytes,
     String formatLabel,
     DownloadHistoryRecord record,
@@ -276,31 +309,36 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
     final sizeKb = (sizeBytes / 1024).toStringAsFixed(1);
     final sizeDisplay = sizeBytes > 1024 * 1024 ? '$sizeMb MB' : '$sizeKb KB';
 
-    showModalBottomSheet<void>(
+    showAdaptiveModalSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      desktopMaxWidth: 480.0,
+      backgroundColor: Colors.white,
       builder: (ctx) => Container(
         padding: const EdgeInsets.all(24),
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: isDesktopViewport(ctx)
+              ? BorderRadius.circular(24)
+              : const BorderRadius.vertical(top: Radius.circular(24)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(
-              child: Container(
-                width: 44,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(2),
+            if (!isDesktopViewport(ctx)) ...[
+              Center(
+                child: Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 20),
+              const SizedBox(height: 20),
+            ],
             Center(
               child: Container(
                 width: 64,
@@ -331,10 +369,7 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
             Center(
               child: Text(
                 'Saved format: $formatLabel • Size: $sizeDisplay',
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: _kMutedText,
-                ),
+                style: const TextStyle(fontSize: 13, color: _kMutedText),
               ),
             ),
             const SizedBox(height: 20),
@@ -354,8 +389,31 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
                 'Share Poster',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
               ),
-              onPressed: () {
-                _exportService.sharePosterFile(file: file);
+              onPressed: () async {
+                if (!await _subscriptionService.checkDownloadGate(
+                  context,
+                  imageId: _project.id,
+                )) {
+                  return;
+                }
+                try {
+                  await _exportService.sharePosterBytesOrPath(
+                    bytes: bytes,
+                    filePath: filePath,
+                    filename: record.id,
+                    format: record.format.toLowerCase(),
+                  );
+                  await _subscriptionService.consumeCredit(
+                    imageId: _project.id,
+                    scope: 'share',
+                    requestId: _subscriptionService.generateRequestId(),
+                  );
+                } catch (e) {
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text('Sharing failed: $e')));
+                }
               },
             ),
             const SizedBox(height: 10),
@@ -413,46 +471,105 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
   @override
   Widget build(BuildContext context) {
     final s = LocaleScope.of(context).strings;
+    final isDesktop = isDesktopViewport(context);
 
     return Scaffold(
       backgroundColor: _kBg,
       body: SafeArea(
         child: Column(
           children: [
-            _buildHeader(s),
+            ResponsiveContentConstraint(
+              maxWidth: 1120.0,
+              child: _buildHeader(s),
+            ),
             Expanded(
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildPosterSummaryCard(s),
-                    const SizedBox(height: 20),
-                    _buildSectionHeader(s.fileFormatTitle),
-                    const SizedBox(height: 12),
-                    _buildFileFormatSelector(s),
-                    const SizedBox(height: 20),
-                    _buildSectionHeader(s.imageQualityTitle),
-                    const SizedBox(height: 12),
-                    _buildImageQualitySelector(s),
-                    const SizedBox(height: 20),
-                    _buildSectionHeader(s.resolutionTitle),
-                    const SizedBox(height: 12),
-                    _buildResolutionSelector(s),
-                    const SizedBox(height: 20),
-                    _buildSectionHeader(s.additionalOptionsTitle),
-                    const SizedBox(height: 12),
-                    _buildAdditionalOptionsCard(s),
-                    const SizedBox(height: 20),
-                    _buildSectionHeader(s.exportSummaryTitle),
-                    const SizedBox(height: 12),
-                    _buildExportSummaryCard(s),
-                    const SizedBox(height: 24),
-                    _buildExportButton(s),
-                    const SizedBox(height: 12),
-                    _buildFooterNote(s),
-                  ],
+                padding: EdgeInsets.fromLTRB(
+                  isDesktop ? 24 : 16,
+                  8,
+                  isDesktop ? 24 : 16,
+                  24,
+                ),
+                child: ResponsiveContentConstraint(
+                  maxWidth: 1120.0,
+                  child: isDesktop
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 6,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _buildSectionHeader(s.fileFormatTitle),
+                                  const SizedBox(height: 12),
+                                  _buildFileFormatSelector(s),
+                                  const SizedBox(height: 20),
+                                  _buildSectionHeader(s.imageQualityTitle),
+                                  const SizedBox(height: 12),
+                                  _buildImageQualitySelector(s),
+                                  const SizedBox(height: 20),
+                                  _buildSectionHeader(s.resolutionTitle),
+                                  const SizedBox(height: 12),
+                                  _buildResolutionSelector(s),
+                                  const SizedBox(height: 20),
+                                  _buildSectionHeader(s.additionalOptionsTitle),
+                                  const SizedBox(height: 12),
+                                  _buildAdditionalOptionsCard(s),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 24),
+                            Expanded(
+                              flex: 4,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _buildPosterSummaryCard(s),
+                                  const SizedBox(height: 20),
+                                  _buildSectionHeader(s.exportSummaryTitle),
+                                  const SizedBox(height: 12),
+                                  _buildExportSummaryCard(s),
+                                  const SizedBox(height: 20),
+                                  _buildExportButton(s),
+                                  const SizedBox(height: 12),
+                                  _buildFooterNote(s),
+                                ],
+                              ),
+                            ),
+                          ],
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildPosterSummaryCard(s),
+                            const SizedBox(height: 20),
+                            _buildSectionHeader(s.fileFormatTitle),
+                            const SizedBox(height: 12),
+                            _buildFileFormatSelector(s),
+                            const SizedBox(height: 20),
+                            _buildSectionHeader(s.imageQualityTitle),
+                            const SizedBox(height: 12),
+                            _buildImageQualitySelector(s),
+                            const SizedBox(height: 20),
+                            _buildSectionHeader(s.resolutionTitle),
+                            const SizedBox(height: 12),
+                            _buildResolutionSelector(s),
+                            const SizedBox(height: 20),
+                            _buildSectionHeader(s.additionalOptionsTitle),
+                            const SizedBox(height: 12),
+                            _buildAdditionalOptionsCard(s),
+                            const SizedBox(height: 20),
+                            _buildSectionHeader(s.exportSummaryTitle),
+                            const SizedBox(height: 12),
+                            _buildExportSummaryCard(s),
+                            const SizedBox(height: 24),
+                            _buildExportButton(s),
+                            const SizedBox(height: 12),
+                            _buildFooterNote(s),
+                          ],
+                        ),
                 ),
               ),
             ),
@@ -513,10 +630,7 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
                 const SizedBox(height: 2),
                 Text(
                   s.exportPosterSubtitle,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: _kMutedText,
-                  ),
+                  style: const TextStyle(fontSize: 13, color: _kMutedText),
                 ),
               ],
             ),
@@ -548,7 +662,7 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
           // Poster Thumbnail
           Container(
             width: 72,
-            height: 90,
+            height: 96,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: _kBorderColor),
@@ -557,21 +671,32 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
               borderRadius: BorderRadius.circular(9),
               child: RepaintBoundary(
                 key: _repaintBoundaryKey,
-                child: _project.backgroundAsset.startsWith('http')
-                    ? Image.network(
-                        _project.backgroundAsset,
-                        fit: BoxFit.cover,
-                        errorBuilder: (c, o, s) => Container(
+                child: Container(
+                  color: Colors.white,
+                  child: _project.backgroundAsset.startsWith('http')
+                      ? Image.network(
+                          _project.backgroundAsset,
+                          fit: BoxFit.contain,
+                          errorBuilder: (c, o, s) => Container(
+                            color: _project.backgroundColor,
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.image,
+                              size: 32,
+                              color: _kOrangePrimary,
+                            ),
+                          ),
+                        )
+                      : Container(
                           color: _project.backgroundColor,
                           alignment: Alignment.center,
-                          child: const Icon(Icons.image, size: 32, color: _kOrangePrimary),
+                          child: const Icon(
+                            Icons.image,
+                            size: 32,
+                            color: _kOrangePrimary,
+                          ),
                         ),
-                      )
-                    : Container(
-                        color: _project.backgroundColor,
-                        alignment: Alignment.center,
-                        child: const Icon(Icons.image, size: 32, color: _kOrangePrimary),
-                      ),
+                ),
               ),
             ),
           ),
@@ -619,7 +744,10 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
                   onTap: _showPreviewDialog,
                   borderRadius: BorderRadius.circular(20),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 5,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(20),
@@ -712,7 +840,9 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
             ),
             boxShadow: [
               BoxShadow(
-                color: isSelected ? const Color(0x14FA7126) : const Color(0x04000000),
+                color: isSelected
+                    ? const Color(0x14FA7126)
+                    : const Color(0x04000000),
                 blurRadius: 6,
                 offset: const Offset(0, 2),
               ),
@@ -796,7 +926,11 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
         _buildSelectableCard(
           key: const Key('format_card_png'),
           isSelected: _selectedFormat == ExportFormat.png,
-          iconWidget: const Icon(Icons.image_outlined, size: 28, color: _kNavyText),
+          iconWidget: const Icon(
+            Icons.image_outlined,
+            size: 28,
+            color: _kNavyText,
+          ),
           title: s.pngLabel,
           subtitle: s.pngSubtitle,
           onTap: () => _onFormatChanged(ExportFormat.png),
@@ -805,7 +939,11 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
         _buildSelectableCard(
           key: const Key('format_card_jpg'),
           isSelected: _selectedFormat == ExportFormat.jpg,
-          iconWidget: const Icon(Icons.image_outlined, size: 28, color: _kNavyText),
+          iconWidget: const Icon(
+            Icons.image_outlined,
+            size: 28,
+            color: _kNavyText,
+          ),
           title: s.jpgLabel,
           subtitle: s.jpgSubtitle,
           onTap: () => _onFormatChanged(ExportFormat.jpg),
@@ -844,7 +982,11 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
         _buildSelectableCard(
           key: const Key('quality_card_standard'),
           isSelected: _selectedQuality == ImageQuality.standard,
-          iconWidget: const Icon(Icons.star_outline_rounded, size: 28, color: _kNavyText),
+          iconWidget: const Icon(
+            Icons.star_outline_rounded,
+            size: 28,
+            color: _kNavyText,
+          ),
           title: s.qualityStandardLabel,
           subtitle: s.qualityStandardSubtitle,
           onTap: () => setState(() => _selectedQuality = ImageQuality.standard),
@@ -853,7 +995,11 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
         _buildSelectableCard(
           key: const Key('quality_card_high'),
           isSelected: _selectedQuality == ImageQuality.high,
-          iconWidget: const Icon(Icons.star_rounded, size: 28, color: _kNavyText),
+          iconWidget: const Icon(
+            Icons.star_rounded,
+            size: 28,
+            color: _kNavyText,
+          ),
           title: s.qualityHighLabel,
           subtitle: s.qualityHighSubtitle,
           onTap: () => setState(() => _selectedQuality = ImageQuality.high),
@@ -862,7 +1008,11 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
         _buildSelectableCard(
           key: const Key('quality_card_ultra'),
           isSelected: _selectedQuality == ImageQuality.ultra,
-          iconWidget: const Icon(Icons.diamond_outlined, size: 28, color: _kNavyText),
+          iconWidget: const Icon(
+            Icons.diamond_outlined,
+            size: 28,
+            color: _kNavyText,
+          ),
           title: s.qualityUltraLabel,
           subtitle: s.qualityUltraSubtitle,
           onTap: () => setState(() => _selectedQuality = ImageQuality.ultra),
@@ -878,28 +1028,43 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
         _buildSelectableCard(
           key: const Key('resolution_card_standard'),
           isSelected: _selectedResolution == ExportResolution.standard,
-          iconWidget: const Icon(Icons.format_list_bulleted_rounded, size: 28, color: _kNavyText),
+          iconWidget: const Icon(
+            Icons.format_list_bulleted_rounded,
+            size: 28,
+            color: _kNavyText,
+          ),
           title: s.resStandardLabel,
           subtitle: '($_canvasWidth × $_canvasHeight px)',
-          onTap: () => setState(() => _selectedResolution = ExportResolution.standard),
+          onTap: () =>
+              setState(() => _selectedResolution = ExportResolution.standard),
         ),
         const SizedBox(width: 10),
         _buildSelectableCard(
           key: const Key('resolution_card_high'),
           isSelected: _selectedResolution == ExportResolution.high,
-          iconWidget: const Icon(Icons.flare_rounded, size: 28, color: _kNavyText),
+          iconWidget: const Icon(
+            Icons.flare_rounded,
+            size: 28,
+            color: _kNavyText,
+          ),
           title: s.resHighLabel,
           subtitle: '($_canvasWidth × $_canvasHeight px)',
-          onTap: () => setState(() => _selectedResolution = ExportResolution.high),
+          onTap: () =>
+              setState(() => _selectedResolution = ExportResolution.high),
         ),
         const SizedBox(width: 10),
         _buildSelectableCard(
           key: const Key('resolution_card_original'),
           isSelected: _selectedResolution == ExportResolution.original,
-          iconWidget: const Icon(Icons.aspect_ratio_rounded, size: 28, color: _kNavyText),
+          iconWidget: const Icon(
+            Icons.aspect_ratio_rounded,
+            size: 28,
+            color: _kNavyText,
+          ),
           title: s.resOriginalLabel,
           subtitle: '($_canvasWidth × $_canvasHeight px)',
-          onTap: () => setState(() => _selectedResolution = ExportResolution.original),
+          onTap: () =>
+              setState(() => _selectedResolution = ExportResolution.original),
         ),
       ],
     );
@@ -974,11 +1139,7 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
               children: [
-                const Icon(
-                  Icons.crop_rounded,
-                  size: 24,
-                  color: _kNavyText,
-                ),
+                const Icon(Icons.crop_rounded, size: 24, color: _kNavyText),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -1008,7 +1169,8 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
                   value: _maintainAspectRatio,
                   activeThumbColor: _kNavyButton,
                   activeTrackColor: _kNavyButton.withValues(alpha: 0.35),
-                  onChanged: (val) => setState(() => _maintainAspectRatio = val),
+                  onChanged: (val) =>
+                      setState(() => _maintainAspectRatio = val),
                 ),
               ],
             ),
@@ -1038,7 +1200,9 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
         ? '${(_exportedFileSize! / (1024 * 1024)).toStringAsFixed(2)} MB'
         : s.calculatingAfterExport;
 
-    final backgroundStr = _transparentBackground ? s.transparentLabel : s.opaqueLabel;
+    final backgroundStr = _transparentBackground
+        ? s.transparentLabel
+        : s.opaqueLabel;
 
     return Container(
       decoration: BoxDecoration(
@@ -1081,11 +1245,7 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Row(
               children: [
-                const Icon(
-                  Icons.image_outlined,
-                  size: 18,
-                  color: _kNavyText,
-                ),
+                const Icon(Icons.image_outlined, size: 18, color: _kNavyText),
                 const SizedBox(width: 8),
                 Text(
                   s.backgroundLabel,
@@ -1127,10 +1287,7 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
             fit: BoxFit.scaleDown,
             child: Text(
               label,
-              style: const TextStyle(
-                fontSize: 11,
-                color: _kMutedText,
-              ),
+              style: const TextStyle(fontSize: 11, color: _kMutedText),
             ),
           ),
           const SizedBox(height: 4),
@@ -1216,19 +1373,12 @@ class _ExportPosterScreenState extends State<ExportPosterScreen> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        const Icon(
-          Icons.info_outline_rounded,
-          size: 15,
-          color: _kMutedText,
-        ),
+        const Icon(Icons.info_outline_rounded, size: 15, color: _kMutedText),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
             s.originalPosterNote,
-            style: const TextStyle(
-              fontSize: 12,
-              color: _kMutedText,
-            ),
+            style: const TextStyle(fontSize: 12, color: _kMutedText),
             textAlign: TextAlign.center,
           ),
         ),

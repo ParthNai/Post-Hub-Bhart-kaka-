@@ -5,6 +5,7 @@ import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
 import 'package:panchayat_post/core/widgets/legal_dialog_helper.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/features/auth/data/auth_service.dart';
 import 'package:panchayat_post/features/auth/domain/models/recovery_request.dart';
 import 'package:panchayat_post/features/auth/presentation/widgets/auth_header_widget.dart';
@@ -186,8 +187,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           child: Column(
             children: [
               // 1. Header (Back, Logo, Language Selector)
-              AuthHeaderWidget(
-                onBackPressed: () => Navigator.of(context).maybePop(),
+              ResponsiveContentConstraint(
+                maxWidth: 1100.0,
+                child: AuthHeaderWidget(
+                  onBackPressed: () => Navigator.of(context).maybePop(),
+                ),
               ),
 
               // 2. Scrollable Content Area
@@ -196,7 +200,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                   physics: const ClampingScrollPhysics(),
                   padding: const EdgeInsets.symmetric(horizontal: 18.0),
-                  child: Column(
+                  child: ResponsiveFormContainer(
+                    maxWidth: 500.0,
+                    child: Column(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       const SizedBox(height: 10.0),
@@ -408,6 +414,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                       ),
                       const SizedBox(height: 8.0),
                     ],
+                  ),
                   ),
                 ),
               ),

@@ -232,23 +232,15 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _showAllTemplatesLibrary(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
-      ),
-      builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.85,
-        minChildSize: 0.5,
-        maxChildSize: 0.95,
-        expand: false,
-        builder: (_, scrollController) => Padding(
-          padding: const EdgeInsets.fromLTRB(20.0, 12.0, 20.0, 20.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+    final isDesktop = isDesktopViewport(context);
+
+    Widget buildBody(BuildContext ctx, ScrollController? scrollController) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20.0, 16.0, 20.0, 20.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!isDesktop)
               Center(
                 child: Container(
                   width: 40.0,
@@ -260,57 +252,34 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'All Popular Templates',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 18.0,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textNavy,
-                      ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Expanded(
+                  child: Text(
+                    'All Popular Templates',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 18.0,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textNavy,
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.of(ctx).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12.0),
-              Expanded(
-                child: ValueListenableBuilder<AppRemoteConfig>(
-                  valueListenable: AppConfigService.instance.configNotifier,
-                  builder: (context, config, _) {
-                    final templates = config.templates;
-                    if (templates.isEmpty) {
-                      return GridView.builder(
-                        controller: scrollController,
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: responsiveGridColumns(
-                            context,
-                            mobile: 2,
-                            desktop: 3,
-                            wideDesktop: 4,
-                          ),
-                          crossAxisSpacing: 12.0,
-                          mainAxisSpacing: 12.0,
-                          childAspectRatio: 0.82,
-                        ),
-                        itemCount: _defaultPopularTemplates.length,
-                        itemBuilder: (context, index) {
-                          final item = _defaultPopularTemplates[index];
-                          return _buildTemplateItemInModal(
-                            title: item['title']!,
-                            imageAsset: item['asset']!,
-                          );
-                        },
-                      );
-                    }
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12.0),
+            Expanded(
+              child: ValueListenableBuilder<AppRemoteConfig>(
+                valueListenable: AppConfigService.instance.configNotifier,
+                builder: (context, config, _) {
+                  final templates = config.templates;
+                  if (templates.isEmpty) {
                     return GridView.builder(
                       controller: scrollController,
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -324,26 +293,66 @@ class _HomeScreenState extends State<HomeScreen> {
                         mainAxisSpacing: 12.0,
                         childAspectRatio: 0.82,
                       ),
-                      itemCount: templates.length,
+                      itemCount: _defaultPopularTemplates.length,
                       itemBuilder: (context, index) {
-                        final item = templates[index];
-                        final imageUrl = AppConfigService.instance
-                            .resolveMediaUrl(
-                              item.thumbnailUrl ?? item.backgroundImageUrl,
-                            );
+                        final item = _defaultPopularTemplates[index];
                         return _buildTemplateItemInModal(
-                          title: item.name,
-                          imageUrl: imageUrl,
+                          title: item['title']!,
+                          imageAsset: item['asset']!,
                         );
                       },
                     );
-                  },
-                ),
+                  }
+                  return GridView.builder(
+                    controller: scrollController,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: responsiveGridColumns(
+                        context,
+                        mobile: 2,
+                        desktop: 3,
+                        wideDesktop: 4,
+                      ),
+                      crossAxisSpacing: 12.0,
+                      mainAxisSpacing: 12.0,
+                      childAspectRatio: 0.82,
+                    ),
+                    itemCount: templates.length,
+                    itemBuilder: (context, index) {
+                      final item = templates[index];
+                      final imageUrl = AppConfigService.instance
+                          .resolveMediaUrl(
+                            item.thumbnailUrl ?? item.backgroundImageUrl,
+                          );
+                      return _buildTemplateItemInModal(
+                        title: item.name,
+                        imageUrl: imageUrl,
+                      );
+                    },
+                  );
+                },
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-      ),
+      );
+    }
+
+    showAdaptiveModalSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      desktopMaxWidth: 920.0,
+      desktopHeightFactor: 0.85,
+      backgroundColor: Colors.white,
+      builder: (ctx) => isDesktop
+          ? buildBody(ctx, null)
+          : DraggableScrollableSheet(
+              initialChildSize: 0.85,
+              minChildSize: 0.5,
+              maxChildSize: 0.95,
+              expand: false,
+              builder: (_, scrollController) =>
+                  buildBody(ctx, scrollController),
+            ),
     );
   }
 
@@ -420,13 +429,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _showTemplatesModal(BuildContext context, String categoryName) {
-    showModalBottomSheet(
+    showAdaptiveModalSheet<void>(
       context: context,
       isScrollControlled: true,
+      desktopMaxWidth: 520.0,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
-      ),
       builder: (ctx) => Padding(
         padding: const EdgeInsets.all(20.0),
         child: Column(
@@ -960,8 +967,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final festivals = _adminFestivals.isNotEmpty
         ? _adminFestivals
         : _defaultUpcomingFestivals;
-    // Show top 2 for the clean two-column grid matching reference image
-    final displayFestivals = festivals.take(2).toList();
+    final isDesktop = isDesktopViewport(context);
+    // Show 2 cards on mobile matching reference image, up to 4 on desktop
+    final displayFestivals = festivals.take(isDesktop ? 4 : 2).toList();
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16.0),
@@ -1375,17 +1383,19 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 12.0),
 
             SizedBox(
-              height: 165.0,
+              height: isDesktopViewport(context) ? 204.0 : 165.0,
               child: ListView.separated(
                 controller: _templatesScrollController,
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                padding: EdgeInsets.symmetric(
+                  horizontal: isDesktopViewport(context) ? 20.0 : 16.0,
+                ),
                 physics: const BouncingScrollPhysics(),
                 itemCount: adminTemplates.isNotEmpty
                     ? adminTemplates.length
                     : _defaultPopularTemplates.length,
                 separatorBuilder: (context, index) =>
-                    const SizedBox(width: 12.0),
+                    SizedBox(width: isDesktopViewport(context) ? 16.0 : 12.0),
                 itemBuilder: (context, index) {
                   if (adminTemplates.isNotEmpty) {
                     final item = adminTemplates[index];
@@ -1417,14 +1427,18 @@ class _HomeScreenState extends State<HomeScreen> {
     String? imageAsset,
     String? imageUrl,
   }) {
+    final isDesktop = isDesktopViewport(context);
+    final cardWidth = isDesktop ? 148.0 : 110.0;
+    final cardHeight = isDesktop ? 164.0 : 122.0;
+
     return GestureDetector(
       onTap: () => _openTemplateInEditor(title, imageAsset ?? imageUrl ?? ''),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Container(
-            width: 110.0,
-            height: 122.0,
+            width: cardWidth,
+            height: cardHeight,
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(16.0),
@@ -1462,7 +1476,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const SizedBox(height: 6.0),
           SizedBox(
-            width: 110.0,
+            width: cardWidth,
             child: Text(
               title,
               maxLines: 1,
@@ -1481,13 +1495,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _showAnnouncementViewer(BuildContext context, FestivalItem item) {
-    showModalBottomSheet(
+    showAdaptiveModalSheet<void>(
       context: context,
       isScrollControlled: true,
+      desktopMaxWidth: 680.0,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
-      ),
       builder: (ctx) => Container(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(ctx).size.height * 0.90,
@@ -1497,17 +1509,18 @@ class _HomeScreenState extends State<HomeScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFCBD5E1),
-                  borderRadius: BorderRadius.circular(2),
+            if (!isDesktopViewport(ctx))
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [

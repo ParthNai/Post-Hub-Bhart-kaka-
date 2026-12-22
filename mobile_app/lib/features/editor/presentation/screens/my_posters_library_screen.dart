@@ -1,6 +1,8 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:panchayat_post/core/constants/app_assets.dart';
+import 'package:panchayat_post/core/platform/platform_file_helper.dart';
+import 'package:panchayat_post/core/widgets/panchayat_bottom_nav.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
@@ -54,7 +56,6 @@ class _MyPostersLibraryScreenState extends State<MyPostersLibraryScreen> {
 
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
-  int _selectedNavIndex = 3; // 'My Designs' tab active
 
   @override
   void initState() {
@@ -389,8 +390,11 @@ class _MyPostersLibraryScreenState extends State<MyPostersLibraryScreen> {
         },
         child: const Icon(Icons.add_rounded, size: 28),
       ),
-      body: SafeArea(
-        child: Column(
+      body: DesktopNavigationShell(
+        selectedIndex: 3,
+        activeRouteName: AppRoutes.myPosters,
+        body: SafeArea(
+          child: Column(
           children: [
             _buildHeader(s),
             Expanded(
@@ -437,8 +441,9 @@ class _MyPostersLibraryScreenState extends State<MyPostersLibraryScreen> {
                       ),
                     ),
             ),
-            _buildBottomNav(),
+            const PanchayatBottomNavBar(selectedIndex: 3),
           ],
+        ),
         ),
       ),
     );
@@ -976,8 +981,13 @@ class _MyPostersLibraryScreenState extends State<MyPostersLibraryScreen> {
       key: const Key('posters_grid'),
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: responsiveGridColumns(
+          context,
+          mobile: 2,
+          desktop: 4,
+          wideDesktop: 5,
+        ),
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
         childAspectRatio: 0.73,
@@ -1236,10 +1246,10 @@ class _MyPostersLibraryScreenState extends State<MyPostersLibraryScreen> {
           errorBuilder: (_, error, stackTrace) => _buildFallbackThumbnail(poster),
         );
       } else {
-        return Image.file(
-          File(poster.previewAsset!),
+        return buildLocalFileImage(
+          poster.previewAsset!,
           fit: BoxFit.cover,
-          errorBuilder: (_, error, stackTrace) => _buildFallbackThumbnail(poster),
+          fallbackBuilder: () => _buildFallbackThumbnail(poster),
         );
       }
     }
@@ -1447,77 +1457,6 @@ class _MyPostersLibraryScreenState extends State<MyPostersLibraryScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  // --- 7. Bottom Navigation Bar ---
-  Widget _buildBottomNav() {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(
-          top: BorderSide(color: _kBorderColor, width: 1),
-        ),
-      ),
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _buildNavItem(0, Icons.home_outlined, Icons.home_rounded, 'Home', AppRoutes.home),
-          _buildNavItem(1, Icons.calendar_today_outlined, Icons.calendar_today_rounded, 'Festivals', AppRoutes.festivals),
-          _buildNavItem(2, Icons.layers_outlined, Icons.layers_rounded, 'Templates', AppRoutes.festivals),
-          _buildNavItem(3, Icons.photo_library_outlined, Icons.photo_library_rounded, 'My Designs', AppRoutes.myPosters),
-          _buildNavItem(4, Icons.person_outline_rounded, Icons.person_rounded, 'Profile', AppRoutes.profile),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNavItem(int index, IconData outlineIcon, IconData filledIcon, String label, String route) {
-    final bool isSelected = _selectedNavIndex == index;
-    final color = isSelected ? _kPurplePrimary : _kMutedText;
-
-    return Expanded(
-      child: InkWell(
-        onTap: () {
-          setState(() => _selectedNavIndex = index);
-          if (ModalRoute.of(context)?.settings.name != route) {
-            Navigator.of(context).pushReplacementNamed(route);
-          }
-        },
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(isSelected ? filledIcon : outlineIcon, color: color, size: 22),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                  color: color,
-                ),
-              ),
-              if (isSelected)
-                Container(
-                  margin: const EdgeInsets.only(top: 2),
-                  width: 18,
-                  height: 2,
-                  decoration: BoxDecoration(
-                    color: _kPurplePrimary,
-                    borderRadius: BorderRadius.circular(1),
-                  ),
-                ),
-            ],
-          ),
-        ),
       ),
     );
   }

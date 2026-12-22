@@ -71,7 +71,7 @@ void main() {
   });
 
   group('Screen 14: My Designs Screen Core UI Tests', () {
-    testWidgets('Renders header with Gujarati title, subtitle, notification and avatar', (tester) async {
+    testWidgets('Renders header with Gujarati title, subtitle and avatar without notification bell', (tester) async {
       await tester.pumpWidget(
         buildTestableMyDesignsScreen(localeController: englishController),
       );
@@ -81,7 +81,8 @@ void main() {
       expect(find.byKey(const ValueKey('my_designs_page_subtitle')), findsOneWidget);
       expect(find.text('મારા ડિઝાઇન્સ'), findsOneWidget);
       expect(find.text('તમારી બધી રચનાત્મક ડિઝાઇન્સ એક જગ્યાએ'), findsOneWidget);
-      expect(find.byKey(const ValueKey('my_designs_notification_button')), findsOneWidget);
+      expect(find.byKey(const ValueKey('my_designs_notification_button')), findsNothing);
+      expect(find.byIcon(Icons.notifications_none_rounded), findsNothing);
       expect(find.byKey(const ValueKey('my_designs_profile_avatar')), findsOneWidget);
     });
 

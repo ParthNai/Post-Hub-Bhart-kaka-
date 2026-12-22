@@ -5,6 +5,7 @@ import 'package:panchayat_post/core/constants/app_colors.dart';
 import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/features/auth/data/auth_service.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_profile.dart';
 import 'package:panchayat_post/features/auth/presentation/widgets/auth_header_widget.dart';
@@ -173,8 +174,11 @@ class _OnboardingConfirmationScreenState extends State<OnboardingConfirmationScr
           child: Column(
             children: [
               // 1. Header (Back arrow, logo, language selector)
-              AuthHeaderWidget(
-                onBackPressed: () => Navigator.of(context).maybePop(),
+              ResponsiveContentConstraint(
+                maxWidth: 1100.0,
+                child: AuthHeaderWidget(
+                  onBackPressed: () => Navigator.of(context).maybePop(),
+                ),
               ),
 
               // 2. Scrollable Body
@@ -182,7 +186,9 @@ class _OnboardingConfirmationScreenState extends State<OnboardingConfirmationScr
                 child: SingleChildScrollView(
                   physics: const ClampingScrollPhysics(),
                   padding: const EdgeInsets.symmetric(horizontal: 18.0),
-                  child: FadeTransition(
+                  child: ResponsiveFormContainer(
+                    maxWidth: 580.0,
+                    child: FadeTransition(
                     opacity: _fadeAnimation,
                     child: SlideTransition(
                       position: _slideAnimation,
@@ -311,6 +317,7 @@ class _OnboardingConfirmationScreenState extends State<OnboardingConfirmationScr
                         ],
                       ),
                     ),
+                  ),
                   ),
                 ),
               ),

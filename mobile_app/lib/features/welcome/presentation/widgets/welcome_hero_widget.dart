@@ -54,15 +54,17 @@ class _WelcomeHeroWidgetState extends State<WelcomeHeroWidget>
       opacity: _fadeAnimation,
       child: ScaleTransition(
         scale: _scaleAnimation,
-        child: Container(
-          height: effectiveHeight,
-          padding: const EdgeInsets.symmetric(horizontal: 16.0),
-          alignment: Alignment.center,
-          child: Image.asset(
-            AppAssets.welcomeHeroPosters,
+        child: RepaintBoundary(
+          child: Container(
             height: effectiveHeight,
-            fit: BoxFit.contain,
-            filterQuality: FilterQuality.high,
+            padding: const EdgeInsets.symmetric(horizontal: 16.0),
+            alignment: Alignment.center,
+            child: Image.asset(
+              AppAssets.welcomeHeroPosters,
+              height: effectiveHeight,
+              fit: BoxFit.contain,
+              filterQuality: FilterQuality.medium,
+            ),
           ),
         ),
       ),

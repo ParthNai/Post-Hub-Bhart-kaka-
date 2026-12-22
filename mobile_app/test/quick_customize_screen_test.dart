@@ -76,10 +76,11 @@ void main() {
       expect(find.text('Your Name'), findsOneWidget);
       expect(find.byKey(const ValueKey('input_your_name')), findsOneWidget);
 
-      expect(find.byKey(const ValueKey('card_add_photo')), findsOneWidget);
-      expect(find.text('Add Your Photo'), findsOneWidget);
-      expect(find.byKey(const ValueKey('btn_upload_photo')), findsOneWidget);
-      expect(find.byKey(const ValueKey('btn_change_photo')), findsOneWidget);
+      expect(find.byKey(const ValueKey('card_registered_photo')), findsOneWidget);
+      expect(find.text('Registered Photo'), findsNWidgets(2));
+      expect(find.text('Add Your Photo'), findsNothing);
+      expect(find.byKey(const ValueKey('btn_upload_photo')), findsNothing);
+      expect(find.byKey(const ValueKey('btn_change_photo')), findsNothing);
 
       expect(find.byKey(const ValueKey('card_business_logo')), findsOneWidget);
       expect(find.text('Add Your Business Logo'), findsOneWidget);
@@ -138,7 +139,7 @@ void main() {
       expect(find.text('Sarabhai Foundation'), findsWidgets);
     });
 
-    testWidgets('Tapping Upload and Change buttons triggers confirmation feedback', (tester) async {
+    testWidgets('Quick Customize has no repeated photo picker; logo upload remains available', (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -147,12 +148,6 @@ void main() {
         buildTestableQuickCustomizeScreen(localeController: englishController),
       );
       await tester.pumpAndSettle();
-
-      // Tap Upload Photo
-      await tester.ensureVisible(find.byKey(const ValueKey('btn_upload_photo')));
-      await tester.tap(find.byKey(const ValueKey('btn_upload_photo')));
-      await tester.pumpAndSettle();
-      expect(find.text('Photo uploaded successfully!'), findsOneWidget);
 
       // Tap Upload Logo
       await tester.ensureVisible(find.byKey(const ValueKey('btn_upload_logo')));

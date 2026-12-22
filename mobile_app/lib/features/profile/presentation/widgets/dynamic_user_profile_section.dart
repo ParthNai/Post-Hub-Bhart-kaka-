@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:panchayat_post/core/services/app_config_service.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/features/auth/data/auth_service.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_form_schema.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_profile.dart';
@@ -721,13 +722,11 @@ Future<UserProfile?> showEditDynamicProfileSheet({
   required AuthService authService,
   ProfileImagePickerCallback? pickImage,
 }) {
-  return showModalBottomSheet<UserProfile>(
+  return showAdaptiveModalSheet<UserProfile>(
     context: context,
     isScrollControlled: true,
+    desktopMaxWidth: 640.0,
     backgroundColor: Colors.white,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(22.0)),
-    ),
     builder: (ctx) => _EditDynamicProfileSheet(
       user: user,
       userForm: userForm,

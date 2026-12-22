@@ -215,13 +215,11 @@ class _SubscriptionScreenState extends State<SubscriptionScreen>
     final upiId = _paymentSettings.upiId;
     final upiName = _paymentSettings.upiName;
 
-    final submitted = await showModalBottomSheet<bool>(
+    final submitted = await showAdaptiveModalSheet<bool>(
       context: context,
       isScrollControlled: true,
+      desktopMaxWidth: 520.0,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (ctx) {
         bool submitting = false;
         return StatefulBuilder(
@@ -421,88 +419,156 @@ class _SubscriptionScreenState extends State<SubscriptionScreen>
         )
         .toList();
 
+    final isDesktop = isDesktopViewport(context);
+
     return Scaffold(
       backgroundColor: const Color(0xFFFAF9FC),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: const Color(0xFF252238),
-        elevation: 0.5,
-        title: const Text(
-          'Plans & Upgrade',
-          style: TextStyle(fontWeight: FontWeight.w800),
-        ),
-      ),
+      appBar: isDesktop
+          ? null
+          : AppBar(
+              backgroundColor: Colors.white,
+              foregroundColor: const Color(0xFF252238),
+              elevation: 0.5,
+              title: const Text(
+                'Plans & Upgrade',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
       body: DesktopNavigationShell(
         selectedIndex: -1,
         activeRouteName: AppRoutes.subscription,
         maxContentWidth: 1080.0,
-        body: _isLoading
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(_error!, textAlign: TextAlign.center),
-                      const SizedBox(height: 12),
-                      ElevatedButton(
-                        onPressed: _loadData,
-                        child: const Text('Retry'),
-                      ),
-                    ],
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (isDesktop)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24.0,
+                  vertical: 14.0,
+                ),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(
+                    bottom: BorderSide(color: Color(0xFFE2E8F0)),
                   ),
                 ),
-              )
-            : RefreshIndicator(
-                onRefresh: _loadData,
-                child: ListView(
-                  padding: EdgeInsets.all(
-                    isDesktopViewport(context) ? 24.0 : 16.0,
-                  ),
+                child: Row(
                   children: [
-                    if (_accountStatus != null)
-                      _buildStatusCard(_accountStatus!),
-                    if (pendingUpi.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      _buildPendingUpiBanner(pendingUpi.first),
+                    if (Navigator.of(context).canPop()) ...[
+                      IconButton(
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        icon: const Icon(Icons.arrow_back_rounded),
+                        tooltip: 'Back',
+                      ),
+                      const SizedBox(width: 6.0),
                     ],
-                    const SizedBox(height: 18),
-                    const Text(
-                      'Choose a Plan',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF252238),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Plans & Upgrade',
+                            style: TextStyle(
+                              fontSize: 20.0,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF252238),
+                            ),
+                          ),
+                          Text(
+                            'Unlock unlimited posters, custom frames & priority export',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    if (_plans.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 32),
-                        child: Center(
-                          child: Text('No subscription plans available.'),
-                        ),
-                      )
-                    else if (isDesktopViewport(context))
-                      Wrap(
-                        spacing: 16.0,
-                        runSpacing: 16.0,
-                        children: _plans
-                            .map(
-                              (p) => SizedBox(
-                                width: 320.0,
-                                child: _buildPlanCard(p),
-                              ),
-                            )
-                            .toList(),
-                      )
-                    else
-                      ..._plans.map(_buildPlanCard),
                   ],
                 ),
               ),
+            Expanded(
+              child: _isLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(_error!, textAlign: TextAlign.center),
+                            const SizedBox(height: 12),
+                            ElevatedButton(
+                              onPressed: _loadData,
+                              child: const Text('Retry'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : RefreshIndicator(
+                      onRefresh: _loadData,
+                      child: ListView(
+                        padding: EdgeInsets.all(isDesktop ? 24.0 : 16.0),
+                        children: [
+                          if (_accountStatus != null)
+                            _buildStatusCard(_accountStatus!),
+                          if (pendingUpi.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            _buildPendingUpiBanner(pendingUpi.first),
+                          ],
+                          const SizedBox(height: 18),
+                          const Text(
+                            'Choose a Plan',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF252238),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          if (_plans.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 32),
+                              child: Center(
+                                child: Text('No subscription plans available.'),
+                              ),
+                            )
+                          else if (isDesktop)
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final cols = constraints.maxWidth >= 920
+                                    ? 3
+                                    : 2;
+                                const spacing = 16.0;
+                                final cardWidth =
+                                    (constraints.maxWidth -
+                                        spacing * (cols - 1)) /
+                                    cols;
+                                return Wrap(
+                                  spacing: spacing,
+                                  runSpacing: spacing,
+                                  children: _plans
+                                      .map(
+                                        (p) => SizedBox(
+                                          width: cardWidth,
+                                          child: _buildPlanCard(p),
+                                        ),
+                                      )
+                                      .toList(),
+                                );
+                              },
+                            )
+                          else
+                            ..._plans.map(_buildPlanCard),
+                        ],
+                      ),
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }

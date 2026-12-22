@@ -34,7 +34,7 @@ class BrandLogoWidget extends StatelessWidget {
             width: effectiveWidth,
             height: height,
             fit: BoxFit.contain,
-            filterQuality: FilterQuality.high,
+            filterQuality: FilterQuality.medium,
             errorBuilder: (context, error, stackTrace) => _buildLocalFallback(effectiveWidth),
           );
         }
@@ -49,7 +49,7 @@ class BrandLogoWidget extends StatelessWidget {
       AppAssets.panchayatLogo,
       width: effectiveWidth,
       fit: BoxFit.contain,
-      filterQuality: FilterQuality.high,
+      filterQuality: FilterQuality.medium,
       errorBuilder: (context, error, stackTrace) {
         return Image.asset(
           AppAssets.panchayatLogoOriginal,

@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:panchayat_post/core/platform/platform_file_helper.dart';
 import 'package:panchayat_post/features/editor/domain/models/download_history_record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -53,14 +53,7 @@ class DownloadHistoryService {
 
     final record = current.removeAt(index);
     if (deleteFile && record.filePath.isNotEmpty) {
-      try {
-        final file = File(record.filePath);
-        if (file.existsSync()) {
-          file.deleteSync();
-        }
-      } catch (_) {
-        // Safe fail-through
-      }
+      deleteLocalFileIfExists(record.filePath);
     }
 
     await saveAll(current, userId: userId);

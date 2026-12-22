@@ -8,6 +8,8 @@ import 'package:panchayat_post/core/constants/indian_states.dart';
 import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
+import 'package:panchayat_post/core/services/background_remover_service.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/features/auth/data/auth_service.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_profile.dart';
 import 'package:panchayat_post/features/auth/presentation/widgets/auth_header_widget.dart';
@@ -153,12 +155,11 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   void _showPhotoOptionsBottomSheet(BuildContext context) {
     final strings = LocaleScope.of(context).strings;
 
-    showModalBottomSheet(
+    showAdaptiveModalSheet(
       context: context,
+      isScrollControlled: false,
+      desktopMaxWidth: 440.0,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
-      ),
       builder: (ctx) {
         return SafeArea(
           child: Padding(
@@ -166,16 +167,18 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Drag handle
-                Container(
-                  width: 40.0,
-                  height: 4.0,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFCBD5E1),
-                    borderRadius: BorderRadius.circular(2.0),
+                if (!isDesktopViewport(ctx)) ...[
+                  // Drag handle
+                  Container(
+                    width: 40.0,
+                    height: 4.0,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD5E1),
+                      borderRadius: BorderRadius.circular(2.0),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 18.0),
+                  const SizedBox(height: 18.0),
+                ],
 
                 Text(
                   strings.addPhotoAction,
@@ -311,9 +314,18 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
         return;
       }
 
+      final cutout = await BackgroundRemoverService.instance
+          .removeBackgroundOrFallback(
+            originalBytes: bytes,
+            filePath: file.path,
+          );
+      if (!mounted) return;
+
       setState(() {
-        _profileImageBytes = bytes;
-        _profileImageFileName = file.name;
+        _profileImageBytes = cutout.bytes;
+        _profileImageFileName = cutout.removedBackground
+            ? BackgroundRemoverService.ensurePngFileName(file.name)
+            : file.name;
       });
     } catch (_) {
       if (!mounted) return;
@@ -348,15 +360,15 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     final strings = LocaleScope.of(context).strings;
     final langCode = LocaleScope.of(context).currentLanguageCode;
 
-    showModalBottomSheet(
+    showAdaptiveModalSheet(
       context: context,
       isScrollControlled: true,
+      desktopMaxWidth: 520.0,
+      desktopHeightFactor: 0.78,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
-      ),
       builder: (ctx) {
         String searchQuery = '';
+        final isDesktop = isDesktopViewport(ctx);
 
         return StatefulBuilder(
           builder: (context, setModalState) {
@@ -370,15 +382,10 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                   state.code.toLowerCase().contains(q);
             }).toList();
 
-            return DraggableScrollableSheet(
-              initialChildSize: 0.7,
-              minChildSize: 0.5,
-              maxChildSize: 0.9,
-              expand: false,
-              builder: (_, scrollController) {
-                return Column(
-                  children: [
-                    // Handle
+            Widget buildListBody(ScrollController? scrollController) {
+              return Column(
+                children: [
+                  if (!isDesktop)
                     Padding(
                       padding: const EdgeInsets.only(top: 12.0, bottom: 8.0),
                       child: Container(
@@ -389,20 +396,23 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                           borderRadius: BorderRadius.circular(2.0),
                         ),
                       ),
-                    ),
+                    )
+                  else
+                    const SizedBox(height: 12.0),
 
-                    // Title
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 8.0),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.account_balance_outlined,
-                            color: Color(0xFFEA580C),
-                            size: 22.0,
-                          ),
-                          const SizedBox(width: 8.0),
-                          Text(
+                  // Title
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 8.0),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.account_balance_outlined,
+                          color: Color(0xFFEA580C),
+                          size: 22.0,
+                        ),
+                        const SizedBox(width: 8.0),
+                        Expanded(
+                          child: Text(
                             strings.selectStateTitle,
                             style: const TextStyle(
                               fontSize: 18.0,
@@ -410,79 +420,96 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                               color: AppColors.textNavy,
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-
-                    // Search input
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 18.0, vertical: 8.0),
-                      child: TextField(
-                        key: const Key('state_search_input'),
-                        decoration: InputDecoration(
-                          prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF64748B)),
-                          hintText: strings.searchStateHint,
-                          hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 14.0),
-                          filled: true,
-                          fillColor: const Color(0xFFF8FAFC),
-                          contentPadding: const EdgeInsets.symmetric(vertical: 10.0),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12.0),
-                            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12.0),
-                            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12.0),
-                            borderSide: const BorderSide(color: Color(0xFFEA580C), width: 1.5),
-                          ),
                         ),
-                        onChanged: (val) {
-                          setModalState(() => searchQuery = val);
-                        },
-                      ),
+                        if (isDesktop)
+                          IconButton(
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () => Navigator.of(ctx).pop(),
+                          ),
+                      ],
                     ),
+                  ),
 
-                    // List
-                    Expanded(
-                      child: ListView.separated(
-                        controller: scrollController,
-                        itemCount: filtered.length,
-                        separatorBuilder: (context, index) => const Divider(height: 1.0, color: Color(0xFFF1F5F9)),
-                        itemBuilder: (context, index) {
-                          final state = filtered[index];
-                          final isSelected = _selectedState?.code == state.code;
-
-                          return ListTile(
-                            dense: true,
-                            title: Text(
-                              state.localizedName(langCode),
-                              style: TextStyle(
-                                fontSize: 15.0,
-                                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                                color: isSelected ? const Color(0xFFEA580C) : AppColors.textNavy,
-                              ),
-                            ),
-                            subtitle: Text(
-                              state.isUnionTerritory ? 'Union Territory' : 'State',
-                              style: const TextStyle(fontSize: 11.5, color: Color(0xFF94A3B8)),
-                            ),
-                            trailing: isSelected
-                                ? const Icon(Icons.check_circle_rounded, color: Color(0xFFEA580C), size: 20.0)
-                                : null,
-                            onTap: () {
-                              setState(() => _selectedState = state);
-                              Navigator.of(ctx).pop();
-                            },
-                          );
-                        },
+                  // Search input
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 18.0, vertical: 8.0),
+                    child: TextField(
+                      key: const Key('state_search_input'),
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF64748B)),
+                        hintText: strings.searchStateHint,
+                        hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 14.0),
+                        filled: true,
+                        fillColor: const Color(0xFFF8FAFC),
+                        contentPadding: const EdgeInsets.symmetric(vertical: 10.0),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12.0),
+                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12.0),
+                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12.0),
+                          borderSide: const BorderSide(color: Color(0xFFEA580C), width: 1.5),
+                        ),
                       ),
+                      onChanged: (val) {
+                        setModalState(() => searchQuery = val);
+                      },
                     ),
-                  ],
-                );
-              },
+                  ),
+
+                  // List
+                  Expanded(
+                    child: ListView.separated(
+                      controller: scrollController,
+                      itemCount: filtered.length,
+                      separatorBuilder: (context, index) => const Divider(height: 1.0, color: Color(0xFFF1F5F9)),
+                      itemBuilder: (context, index) {
+                        final state = filtered[index];
+                        final isSelected = _selectedState?.code == state.code;
+
+                        return ListTile(
+                          dense: true,
+                          title: Text(
+                            state.localizedName(langCode),
+                            style: TextStyle(
+                              fontSize: 15.0,
+                              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                              color: isSelected ? const Color(0xFFEA580C) : AppColors.textNavy,
+                            ),
+                          ),
+                          subtitle: Text(
+                            state.isUnionTerritory ? 'Union Territory' : 'State',
+                            style: const TextStyle(fontSize: 11.5, color: Color(0xFF94A3B8)),
+                          ),
+                          trailing: isSelected
+                              ? const Icon(Icons.check_circle_rounded, color: Color(0xFFEA580C), size: 20.0)
+                              : null,
+                          onTap: () {
+                            setState(() => _selectedState = state);
+                            Navigator.of(ctx).pop();
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              );
+            }
+
+            if (isDesktop) {
+              return buildListBody(null);
+            }
+
+            return DraggableScrollableSheet(
+              initialChildSize: 0.7,
+              minChildSize: 0.5,
+              maxChildSize: 0.9,
+              expand: false,
+              builder: (_, scrollController) => buildListBody(scrollController),
             );
           },
         );
@@ -604,14 +631,19 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
           child: Column(
             children: [
               // 1. Header (Back arrow, Panchayat Post logo & wordmark, Language selector)
-              AuthHeaderWidget(
-                onBackPressed: () => Navigator.of(context).maybePop(),
+              ResponsiveContentConstraint(
+                maxWidth: 1100.0,
+                child: AuthHeaderWidget(
+                  onBackPressed: () => Navigator.of(context).maybePop(),
+                ),
               ),
 
               // 2. Step Progress Header Bar
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 18.0, vertical: 6.0),
-                child: Row(
+              ResponsiveContentConstraint(
+                maxWidth: 640.0,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18.0, vertical: 6.0),
+                  child: Row(
                   children: [
                     // Orange circular person icon + "પ્રોફાઇલ સેટઅપ"
                     Container(
@@ -661,6 +693,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                     ),
                   ],
                 ),
+                ),
               ),
 
               // 3. Scrollable Form Body
@@ -669,7 +702,9 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                   keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                   physics: const ClampingScrollPhysics(),
                   padding: const EdgeInsets.symmetric(horizontal: 18.0),
-                  child: Form(
+                  child: ResponsiveFormContainer(
+                    maxWidth: 640.0,
+                    child: Form(
                     key: _formKey,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.center,
@@ -966,6 +1001,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                         const SizedBox(height: 14.0),
                       ],
                     ),
+                  ),
                   ),
                 ),
               ),

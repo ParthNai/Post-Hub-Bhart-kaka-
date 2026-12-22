@@ -5,6 +5,7 @@ import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
 import 'package:panchayat_post/core/widgets/legal_dialog_helper.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/features/auth/data/auth_service.dart';
 import 'package:panchayat_post/features/auth/domain/models/recovery_request.dart';
 import 'package:panchayat_post/features/auth/presentation/widgets/auth_header_widget.dart';
@@ -266,8 +267,11 @@ class _RecoveryStatusScreenState extends State<RecoveryStatusScreen> {
           child: Column(
             children: [
               // 1. Header (Back, Logo, Language Selector)
-              AuthHeaderWidget(
-                onBackPressed: () => Navigator.of(context).maybePop(),
+              ResponsiveContentConstraint(
+                maxWidth: 1100.0,
+                child: AuthHeaderWidget(
+                  onBackPressed: () => Navigator.of(context).maybePop(),
+                ),
               ),
 
               // 2. Scrollable Body with Pull-to-Refresh
@@ -280,7 +284,9 @@ class _RecoveryStatusScreenState extends State<RecoveryStatusScreen> {
                       parent: ClampingScrollPhysics(),
                     ),
                     padding: const EdgeInsets.symmetric(horizontal: 18.0),
-                    child: Column(
+                    child: ResponsiveFormContainer(
+                      maxWidth: 580.0,
+                      child: Column(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         const SizedBox(height: 10.0),
@@ -499,19 +505,9 @@ class _RecoveryStatusScreenState extends State<RecoveryStatusScreen> {
                             ],
                           ),
                         ),
-                        const SizedBox(height: 16.0),
-
-                        // Village Silhouette Art
-                        Image.asset(
-                          AppAssets.villageSilhouette,
-                          height: 48.0,
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                          color: const Color(0xFFE2E8F0),
-                          colorBlendMode: BlendMode.srcIn,
-                        ),
                         const SizedBox(height: 12.0),
                       ],
+                    ),
                     ),
                   ),
                 ),

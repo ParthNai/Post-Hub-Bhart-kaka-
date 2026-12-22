@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:panchayat_post/core/constants/app_assets.dart';
 import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/features/auth/data/auth_service.dart';
 import 'package:panchayat_post/features/auth/domain/models/user_profile.dart';
 import 'package:panchayat_post/features/editor/data/services/design_storage_service.dart';
@@ -50,7 +50,8 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
   late final TextEditingController _supportingController;
 
   // Active Editor State
-  String _selectedTab = 'text'; // 'text', 'images', 'colors', 'background', 'fonts'
+  String _selectedTab =
+      'text'; // 'text', 'images', 'colors', 'background', 'fonts'
   String? _selectedElementId = 'elem_headline';
   double _zoomLevel = 1.0; // 1.0 (100%), 1.25 (125%), 1.5 (150%)
   bool _isSaving = false;
@@ -96,11 +97,13 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
       _project = PosterTemplateProject.createDefaultNavratriProject();
     }
 
-    final headlineElem = _project.elements.where((e) => e.id == 'elem_headline').firstOrNull ??
+    final headlineElem =
+        _project.elements.where((e) => e.id == 'elem_headline').firstOrNull ??
         (_project.elements.isNotEmpty ? _project.elements.first : null);
     final headline = headlineElem?.text ?? '';
 
-    final supportingElem = _project.elements.where((e) => e.id == 'elem_supporting').firstOrNull ??
+    final supportingElem =
+        _project.elements.where((e) => e.id == 'elem_supporting').firstOrNull ??
         (_project.elements.length > 1 ? _project.elements[1] : null);
     final supporting = supportingElem?.text ?? '';
 
@@ -113,7 +116,8 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
     super.didChangeDependencies();
     // Support receiving FestivalPosterTemplate or PosterTemplateProject via route arguments
     final args = ModalRoute.of(context)?.settings.arguments;
-    if (widget.initialProject == null && widget.festivalPosterTemplate == null) {
+    if (widget.initialProject == null &&
+        widget.festivalPosterTemplate == null) {
       if (args is PosterTemplateProject) {
         setState(() {
           _project = args;
@@ -276,7 +280,9 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
     );
 
     setState(() {
-      final deselectAll = _project.elements.map((e) => e.copyWith(isSelected: false)).toList();
+      final deselectAll = _project.elements
+          .map((e) => e.copyWith(isSelected: false))
+          .toList();
       _project = _project.copyWith(elements: [...deselectAll, duplicated]);
       _selectedElementId = newId;
     });
@@ -316,29 +322,34 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
       }
     });
 
-    final s = LocaleScope.maybeOf(context)?.strings ??
+    final s =
+        LocaleScope.maybeOf(context)?.strings ??
         AppStrings.of(AppStrings.defaultLanguageCode);
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
           children: [
-            const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20.0),
+            const Icon(
+              Icons.check_circle_rounded,
+              color: Colors.white,
+              size: 20.0,
+            ),
             const SizedBox(width: 8.0),
             Expanded(child: Text(s.designSavedSuccess)),
           ],
         ),
         backgroundColor: const Color(0xFF16A34A),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12.0),
+        ),
       ),
     );
 
     if (success) {
-      Navigator.of(context).pushNamed(
-        AppRoutes.posterPreview,
-        arguments: _project,
-      );
+      Navigator.of(context)
+          .pushNamed(AppRoutes.posterPreview, arguments: _project);
     }
   }
 
@@ -347,7 +358,10 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
       context: context,
       builder: (ctx) => Dialog(
         backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 24.0),
+        insetPadding: const EdgeInsets.symmetric(
+          horizontal: 16.0,
+          vertical: 24.0,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -355,7 +369,7 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
             ClipRRect(
               borderRadius: BorderRadius.circular(20.0),
               child: AspectRatio(
-                aspectRatio: 1.04,
+                aspectRatio: 6 / 8,
                 child: _buildCanvasStack(isInteractive: false),
               ),
             ),
@@ -371,26 +385,38 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.white,
                     foregroundColor: const Color(0xFF1E293B),
-                    padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16.0,
+                      vertical: 10.0,
+                    ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(20.0),
                     ),
                   ),
                   icon: const Icon(Icons.close_rounded, size: 18.0),
-                  label: const Text('Close Preview', style: TextStyle(fontWeight: FontWeight.w700)),
+                  label: const Text(
+                    'Close Preview',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
                   onPressed: () => Navigator.of(ctx).pop(),
                 ),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF6D28D9),
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16.0,
+                      vertical: 10.0,
+                    ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(20.0),
                     ),
                   ),
                   icon: const Icon(Icons.download_rounded, size: 18.0),
-                  label: const Text('Save / Export', style: TextStyle(fontWeight: FontWeight.w700)),
+                  label: const Text(
+                    'Save / Export',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
                   onPressed: () {
                     Navigator.of(ctx).pop();
                     _saveDesign();
@@ -418,83 +444,97 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s = LocaleScope.maybeOf(context)?.strings ??
+    final s =
+        LocaleScope.maybeOf(context)?.strings ??
         AppStrings.of(AppStrings.defaultLanguageCode);
-    final isDesktop = MediaQuery.of(context).size.width >= 768;
+    final isDesktop = isDesktopViewport(context);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: SafeArea(
-        child: Column(
-          children: [
-            // 1. Top Header
-            _buildTopHeader(s),
-
-            // Scrollable Workspace
-            Expanded(
-              child: SingleChildScrollView(
-                child: Center(
+        child: isDesktop
+            ? DesktopStudioWorkspace(
+                header: _buildTopHeader(s),
+                canvasPane: SingleChildScrollView(
                   child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: isDesktop ? 600.0 : double.infinity,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const SizedBox(height: 12.0),
-
-                          // 2. Poster Canvas
-                          _buildPosterCanvas(),
-
-                          const SizedBox(height: 14.0),
-
-                          // 3. Contextual Action Toolbar
-                          _buildContextualToolbar(s),
-
-                          const SizedBox(height: 20.0),
-
-                          // 4. Customize Your Design Section & Tabs
-                          _buildCustomizeSectionHeader(s),
-
-                          const SizedBox(height: 10.0),
-
-                          // 5. Active Editing Controls Panel (Text Tab)
-                          _buildEditingControlsPanel(s),
-
-                          const SizedBox(height: 18.0),
-
-                          // 6. Preview Poster & Save Design Action Buttons
-                          _buildBottomActionButtons(s),
-
-                          const SizedBox(height: 12.0),
-
-                          // 7. All changes saved badge & Bottom decorative footer
-                          _buildSaveStatusBadge(s),
-
-                          const SizedBox(height: 16.0),
-
-                          // Bottom silhouette watermark
-                          Center(
-                            child: Image.asset(
-                              AppAssets.villageSilhouette,
-                              height: 38.0,
-                              fit: BoxFit.contain,
-                              opacity: const AlwaysStoppedAnimation(0.24),
-                            ),
-                          ),
-
-                          const SizedBox(height: 12.0),
-                        ],
-                      ),
+                    constraints: const BoxConstraints(maxWidth: 440.0),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildPosterCanvas(),
+                        const SizedBox(height: 14.0),
+                        _buildContextualToolbar(s),
+                      ],
                     ),
                   ),
                 ),
+                controlsPane: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildCustomizeSectionHeader(s),
+                      const SizedBox(height: 12.0),
+                      _buildEditingControlsPanel(s),
+                      const SizedBox(height: 18.0),
+                      _buildBottomActionButtons(s),
+                      const SizedBox(height: 12.0),
+                      _buildSaveStatusBadge(s),
+                    ],
+                  ),
+                ),
+              )
+            : Column(
+                children: [
+                  // 1. Top Header
+                  _buildTopHeader(s),
+
+                  // Scrollable Workspace
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SizedBox(height: 12.0),
+
+                            // 2. Poster Canvas
+                            _buildPosterCanvas(),
+
+                            const SizedBox(height: 14.0),
+
+                            // 3. Contextual Action Toolbar
+                            _buildContextualToolbar(s),
+
+                            const SizedBox(height: 20.0),
+
+                            // 4. Customize Your Design Section & Tabs
+                            _buildCustomizeSectionHeader(s),
+
+                            const SizedBox(height: 10.0),
+
+                            // 5. Active Editing Controls Panel (Text Tab)
+                            _buildEditingControlsPanel(s),
+
+                            const SizedBox(height: 18.0),
+
+                            // 6. Preview Poster & Save Design Action Buttons
+                            _buildBottomActionButtons(s),
+
+                            const SizedBox(height: 12.0),
+
+                            // 7. All changes saved badge & Bottom decorative footer
+                            _buildSaveStatusBadge(s),
+
+                            const SizedBox(height: 12.0),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -563,7 +603,10 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
           // "Editing" Mode Pill Badge
           Container(
             key: const ValueKey('editor_mode_badge'),
-            padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.5),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 10.0,
+              vertical: 4.5,
+            ),
             decoration: BoxDecoration(
               color: const Color(0xFFF3E8FF),
               borderRadius: BorderRadius.circular(16.0),
@@ -599,7 +642,9 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
             icon: Icon(
               Icons.undo_rounded,
               size: 21.0,
-              color: _undoStack.isNotEmpty ? const Color(0xFF6D28D9) : const Color(0xFFCBD5E1),
+              color: _undoStack.isNotEmpty
+                  ? const Color(0xFF6D28D9)
+                  : const Color(0xFFCBD5E1),
             ),
             onPressed: _undoStack.isNotEmpty ? _undo : null,
             tooltip: 'Undo',
@@ -614,7 +659,9 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
             icon: Icon(
               Icons.redo_rounded,
               size: 21.0,
-              color: _redoStack.isNotEmpty ? const Color(0xFF6D28D9) : const Color(0xFFCBD5E1),
+              color: _redoStack.isNotEmpty
+                  ? const Color(0xFF6D28D9)
+                  : const Color(0xFFCBD5E1),
             ),
             onPressed: _redoStack.isNotEmpty ? _redo : null,
             tooltip: 'Redo',
@@ -669,7 +716,8 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(20.0),
         child: AspectRatio(
-          aspectRatio: 1.04,
+          key: const ValueKey('poster_editor_canvas_ratio'),
+          aspectRatio: 6 / 8,
           child: Stack(
             children: [
               // Zoomable / Scalable Canvas
@@ -688,7 +736,10 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
                   borderRadius: BorderRadius.circular(16.0),
                   onTap: _toggleZoom,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 5.0),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10.0,
+                      vertical: 5.0,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.94),
                       borderRadius: BorderRadius.circular(16.0),
@@ -751,7 +802,11 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
               errorBuilder: (context, error, stackTrace) => Container(
                 color: _project.backgroundColor,
                 child: const Center(
-                  child: Icon(Icons.celebration_rounded, size: 48, color: Colors.white30),
+                  child: Icon(
+                    Icons.celebration_rounded,
+                    size: 48,
+                    color: Colors.white30,
+                  ),
                 ),
               ),
             ),
@@ -777,8 +832,10 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
                       ? (details) {
                           _recordHistory();
                           setState(() {
-                            final newX = (element.x + details.delta.dx / w).clamp(0.1, 0.9);
-                            final newY = (element.y + details.delta.dy / h).clamp(0.05, 0.95);
+                            final newX = (element.x + details.delta.dx / w)
+                                .clamp(0.1, 0.9);
+                            final newY = (element.y + details.delta.dy / h)
+                                .clamp(0.05, 0.95);
                             final updated = _project.elements.map((e) {
                               if (e.id == element.id) {
                                 return e.copyWith(x: newX, y: newY);
@@ -790,10 +847,16 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
                         }
                       : null,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8.0,
+                      vertical: 4.0,
+                    ),
                     decoration: BoxDecoration(
                       border: isInteractive && _selectedElementId == element.id
-                          ? Border.all(color: const Color(0xFF7C3AED), width: 1.5)
+                          ? Border.all(
+                              color: const Color(0xFF7C3AED),
+                              width: 1.5,
+                            )
                           : null,
                       borderRadius: BorderRadius.circular(6.0),
                     ),
@@ -803,7 +866,9 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
                       style: TextStyle(
                         fontFamily: element.fontFamily,
                         fontSize: element.fontSize,
-                        fontWeight: element.isBold ? FontWeight.w800 : FontWeight.w500,
+                        fontWeight: element.isBold
+                            ? FontWeight.w800
+                            : FontWeight.w500,
                         color: element.color,
                         height: 1.25,
                         shadows: [
@@ -920,11 +985,7 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
                   ),
                 )
               else
-                Icon(
-                  icon,
-                  size: 22.0,
-                  color: const Color(0xFF6D28D9),
-                ),
+                Icon(icon, size: 22.0, color: const Color(0xFF6D28D9)),
               const SizedBox(height: 4.0),
               Text(
                 label,
@@ -988,11 +1049,7 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
           ),
           child: Row(
             children: [
-              _buildCategoryTab(
-                id: 'text',
-                label: s.tabText,
-                iconText: 'T',
-              ),
+              _buildCategoryTab(id: 'text', label: s.tabText, iconText: 'T'),
               _buildCategoryTab(
                 id: 'images',
                 label: s.tabImages,
@@ -1008,11 +1065,7 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
                 label: s.tabBackground,
                 icon: Icons.texture_rounded,
               ),
-              _buildCategoryTab(
-                id: 'fonts',
-                label: s.tabFonts,
-                iconText: 'Aa',
-              ),
+              _buildCategoryTab(id: 'fonts', label: s.tabFonts, iconText: 'Aa'),
             ],
           ),
         ),
@@ -1127,7 +1180,10 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
             decoration: InputDecoration(
               filled: true,
               fillColor: const Color(0xFFF8FAFC),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14.0,
+                vertical: 10.0,
+              ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12.0),
                 borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
@@ -1154,7 +1210,10 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
             decoration: InputDecoration(
               filled: true,
               fillColor: const Color(0xFFF8FAFC),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14.0,
+                vertical: 10.0,
+              ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12.0),
                 borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
@@ -1191,7 +1250,10 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
                     value: _availableFonts.contains(selectedElement.fontFamily)
                         ? selectedElement.fontFamily
                         : 'Poppins',
-                    icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 18.0),
+                    icon: const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 18.0,
+                    ),
                     items: _availableFonts.map((font) {
                       return DropdownMenuItem<String>(
                         value: font,
@@ -1328,11 +1390,19 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
         children: [
           Row(
             children: [
-              const Icon(Icons.palette_outlined, color: Color(0xFF7C3AED), size: 18.0),
+              const Icon(
+                Icons.palette_outlined,
+                color: Color(0xFF7C3AED),
+                size: 18.0,
+              ),
               const SizedBox(width: 8.0),
               Text(
                 s.textColorLabel,
-                style: const TextStyle(fontSize: 14.0, fontWeight: FontWeight.w800, color: Color(0xFF1E293B)),
+                style: const TextStyle(
+                  fontSize: 14.0,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF1E293B),
+                ),
               ),
             ],
           ),
@@ -1391,11 +1461,22 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
         children: [
           Row(
             children: const [
-              Text('Aa', style: TextStyle(fontSize: 16.0, fontWeight: FontWeight.w800, color: Color(0xFF7C3AED))),
+              Text(
+                'Aa',
+                style: TextStyle(
+                  fontSize: 16.0,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF7C3AED),
+                ),
+              ),
               SizedBox(width: 8.0),
               Text(
                 'Select Font Style',
-                style: TextStyle(fontSize: 14.0, fontWeight: FontWeight.w800, color: Color(0xFF1E293B)),
+                style: TextStyle(
+                  fontSize: 14.0,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF1E293B),
+                ),
               ),
             ],
           ),
@@ -1406,10 +1487,20 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
             children: _availableFonts.map((font) {
               final isCurrent = selectedElement.fontFamily == font;
               return ChoiceChip(
-                label: Text(font, style: TextStyle(fontFamily: font, fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500)),
+                label: Text(
+                  font,
+                  style: TextStyle(
+                    fontFamily: font,
+                    fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
                 selected: isCurrent,
                 selectedColor: const Color(0xFFEDE9FE),
-                labelStyle: TextStyle(color: isCurrent ? const Color(0xFF6D28D9) : const Color(0xFF334155)),
+                labelStyle: TextStyle(
+                  color: isCurrent
+                      ? const Color(0xFF6D28D9)
+                      : const Color(0xFF334155),
+                ),
                 onSelected: (_) => _updateSelectedFont(font),
               );
             }).toList(),
@@ -1443,7 +1534,11 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
               SizedBox(width: 8.0),
               Text(
                 'Poster Artwork & Elements',
-                style: TextStyle(fontSize: 14.0, fontWeight: FontWeight.w800, color: Color(0xFF1E293B)),
+                style: TextStyle(
+                  fontSize: 14.0,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF1E293B),
+                ),
               ),
             ],
           ),
@@ -1455,7 +1550,9 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: const Color(0xFF6D28D9),
                     side: const BorderSide(color: Color(0xFF6D28D9)),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12.0),
+                    ),
                   ),
                   icon: const Icon(Icons.photo_library_outlined, size: 16.0),
                   label: const Text('Add Image'),
@@ -1468,7 +1565,9 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: const Color(0xFF6D28D9),
                     side: const BorderSide(color: Color(0xFF6D28D9)),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12.0),
+                    ),
                   ),
                   icon: const Icon(Icons.copy_rounded, size: 16.0),
                   label: const Text('Duplicate'),
@@ -1506,7 +1605,11 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
               SizedBox(width: 8.0),
               Text(
                 'Background Atmosphere',
-                style: TextStyle(fontSize: 14.0, fontWeight: FontWeight.w800, color: Color(0xFF1E293B)),
+                style: TextStyle(
+                  fontSize: 14.0,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF1E293B),
+                ),
               ),
             ],
           ),
@@ -1581,7 +1684,9 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
         padding: const EdgeInsets.all(2.0),
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          border: isSelected ? Border.all(color: const Color(0xFF7C3AED), width: 1.8) : null,
+          border: isSelected
+              ? Border.all(color: const Color(0xFF7C3AED), width: 1.8)
+              : null,
         ),
         child: Container(
           width: 20.0,
@@ -1630,7 +1735,11 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
                 borderRadius: BorderRadius.circular(24.0),
               ),
             ),
-            icon: const Icon(Icons.visibility_outlined, size: 18.0, color: Color(0xFF1E293B)),
+            icon: const Icon(
+              Icons.visibility_outlined,
+              size: 18.0,
+              color: Color(0xFF1E293B),
+            ),
             label: Text(
               s.previewPosterButton,
               style: const TextStyle(
@@ -1696,9 +1805,13 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              isSaved ? Icons.check_circle_rounded : Icons.pending_actions_rounded,
+              isSaved
+                  ? Icons.check_circle_rounded
+                  : Icons.pending_actions_rounded,
               size: 14.0,
-              color: isSaved ? const Color(0xFF16A34A) : const Color(0xFFD97706),
+              color: isSaved
+                  ? const Color(0xFF16A34A)
+                  : const Color(0xFFD97706),
             ),
             const SizedBox(width: 4.0),
             Text(
@@ -1706,7 +1819,9 @@ class _PosterEditorScreenState extends State<PosterEditorScreen> {
               style: TextStyle(
                 fontSize: 11.0,
                 fontWeight: FontWeight.w600,
-                color: isSaved ? const Color(0xFF15803D) : const Color(0xFFB45309),
+                color: isSaved
+                    ? const Color(0xFF15803D)
+                    : const Color(0xFFB45309),
               ),
             ),
           ],

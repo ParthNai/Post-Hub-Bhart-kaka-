@@ -1,7 +1,10 @@
-import 'dart:io';
 import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:panchayat_post/core/constants/app_assets.dart';
+import 'package:panchayat_post/core/platform/platform_file_helper.dart';
+import 'package:panchayat_post/core/widgets/panchayat_bottom_nav.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
@@ -9,6 +12,7 @@ import 'package:panchayat_post/features/editor/data/services/download_history_se
 import 'package:panchayat_post/features/editor/data/services/poster_export_service.dart';
 import 'package:panchayat_post/features/editor/domain/models/download_history_record.dart';
 import 'package:panchayat_post/features/editor/domain/models/poster_template_project.dart';
+import 'package:panchayat_post/features/subscription/data/subscription_service.dart';
 
 /// Screen 21: Export Success & Download History
 /// Exact pixel-accurate implementation matching reference image media_1795516029979_5b02177c.jpg
@@ -29,7 +33,8 @@ class ExportSuccessHistoryScreen extends StatefulWidget {
       _ExportSuccessHistoryScreenState();
 }
 
-class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen> {
+class _ExportSuccessHistoryScreenState
+    extends State<ExportSuccessHistoryScreen> {
   // Theme & layout constants from Screen 21 reference
   static const Color _kBg = Color(0xFFF9FAFC);
   static const Color _kCardBg = Colors.white;
@@ -49,7 +54,6 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
   List<DownloadHistoryRecord> _historyRecords = [];
   bool _isLoading = true;
   String _selectedFilter = 'All'; // 'All', 'JPG', 'PNG', 'PDF'
-  int _selectedNavIndex = 4; // 'Profile' / 'My Designs' active in bottom nav
 
   @override
   void initState() {
@@ -101,7 +105,10 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
         .toList();
   }
 
-  void _showViewPosterDialog(DownloadHistoryRecord record, {Uint8List? rawBytes}) {
+  void _showViewPosterDialog(
+    DownloadHistoryRecord record, {
+    Uint8List? rawBytes,
+  }) {
     showDialog<void>(
       context: context,
       builder: (ctx) => Dialog(
@@ -188,7 +195,10 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
     );
   }
 
-  Widget _buildPosterImageWidget(DownloadHistoryRecord record, {Uint8List? rawBytes}) {
+  Widget _buildPosterImageWidget(
+    DownloadHistoryRecord record, {
+    Uint8List? rawBytes,
+  }) {
     if (rawBytes != null && rawBytes.isNotEmpty) {
       return Image.memory(
         rawBytes,
@@ -197,11 +207,12 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
       );
     }
 
-    if (record.filePath.isNotEmpty) {
-      final file = File(record.filePath);
-      if (file.existsSync()) {
-        return Image.file(file, fit: BoxFit.cover);
-      }
+    if (localFileExists(record.filePath)) {
+      return buildLocalFileImage(
+        record.filePath,
+        fit: BoxFit.cover,
+        fallbackBuilder: _buildFallbackThumbnail,
+      );
     }
 
     if (record.thumbnailAsset != null && record.thumbnailAsset!.isNotEmpty) {
@@ -223,23 +234,34 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
     );
   }
 
-  Future<void> _sharePoster(DownloadHistoryRecord record, {Uint8List? rawBytes}) async {
+  Future<void> _sharePoster(
+    DownloadHistoryRecord record, {
+    Uint8List? rawBytes,
+  }) async {
     try {
-      File file;
-      if (record.filePath.isNotEmpty && File(record.filePath).existsSync()) {
-        file = File(record.filePath);
-      } else {
-        final bytes = rawBytes ??
-            Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
-        file = await _exportService.savePosterToFile(
-          bytes: bytes,
-          filename: '${record.id}_share',
-          format: record.format.toLowerCase(),
-        );
+      final subscriptions = SubscriptionService.instance;
+      if (!await subscriptions.checkDownloadGate(
+        context,
+        imageId: record.posterId,
+      )) {
+        return;
       }
-      await _exportService.sharePosterFile(
-        file: file,
-        text: 'Check out my ${record.title} created on Panchayat Post!',
+      final existingPath = localFileExists(record.filePath)
+          ? record.filePath
+          : null;
+      if ((rawBytes == null || rawBytes.isEmpty) && existingPath == null) {
+        throw StateError('The exported poster file is no longer available.');
+      }
+      await _exportService.sharePosterBytesOrPath(
+        bytes: rawBytes,
+        filePath: existingPath,
+        filename: '${record.id}_share',
+        format: record.format.toLowerCase(),
+      );
+      await subscriptions.consumeCredit(
+        imageId: record.posterId,
+        scope: 'share',
+        requestId: subscriptions.generateRequestId(),
       );
     } catch (e) {
       if (!mounted) return;
@@ -253,15 +275,13 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
   }
 
   void _exportAgain(DownloadHistoryRecord record) {
-    final project = _currentExport?.originalProject ??
+    final project =
+        _currentExport?.originalProject ??
         PosterTemplateProject.createDefaultRepublicDayProject(
           title: record.title,
         );
 
-    Navigator.of(context).pushNamed(
-      AppRoutes.exportPoster,
-      arguments: project,
-    );
+    Navigator.of(context).pushNamed(AppRoutes.exportPoster, arguments: project);
   }
 
   void _confirmDeleteRecord(DownloadHistoryRecord record) {
@@ -274,7 +294,10 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
           s.deleteDownloadTitle,
-          style: const TextStyle(fontWeight: FontWeight.bold, color: _kNavyText),
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            color: _kNavyText,
+          ),
         ),
         content: Text(
           s.deleteDownloadConfirm,
@@ -283,13 +306,18 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(s.cancelButton, style: const TextStyle(color: _kMutedText)),
+            child: Text(
+              s.cancelButton,
+              style: const TextStyle(color: _kMutedText),
+            ),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFEF4444),
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
               elevation: 0,
             ),
             onPressed: () async {
@@ -298,7 +326,9 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
               await _loadHistory();
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Download removed from history.')),
+                  const SnackBar(
+                    content: Text('Download removed from history.'),
+                  ),
                 );
               }
             },
@@ -315,51 +345,59 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
 
     return Scaffold(
       backgroundColor: _kBg,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildHeader(s),
-            Expanded(
-              child: _isLoading
-                  ? const Center(
-                      child: CircularProgressIndicator(
-                        valueColor: AlwaysStoppedAnimation<Color>(_kPurplePrimary),
-                      ),
-                    )
-                  : RefreshIndicator(
-                      onRefresh: _loadHistory,
-                      color: _kPurplePrimary,
-                      child: SingleChildScrollView(
-                        physics: const AlwaysScrollableScrollPhysics(
-                          parent: BouncingScrollPhysics(),
+      body: DesktopNavigationShell(
+        selectedIndex: 3,
+        activeRouteName: AppRoutes.myDownloads,
+        body: SafeArea(
+          child: Column(
+            children: [
+              _buildHeader(s),
+              Expanded(
+                child: _isLoading
+                    ? const Center(
+                        child: CircularProgressIndicator(
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            _kPurplePrimary,
+                          ),
                         ),
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (_currentExport != null) ...[
-                              _buildSuccessBanner(s),
-                              const SizedBox(height: 16),
-                              _buildFeaturedExportCard(s, _currentExport!),
-                              const SizedBox(height: 24),
+                      )
+                    : RefreshIndicator(
+                        onRefresh: _loadHistory,
+                        color: _kPurplePrimary,
+                        child: SingleChildScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(
+                            parent: BouncingScrollPhysics(),
+                          ),
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (_currentExport != null) ...[
+                                _buildSuccessBanner(s),
+                                const SizedBox(height: 16),
+                                _buildFeaturedExportCard(s, _currentExport!),
+                                const SizedBox(height: 24),
+                              ],
+                              _buildRecentDownloadsHeader(s),
+                              const SizedBox(height: 12),
+                              if (_filteredRecords.isEmpty)
+                                _buildEmptyStateCard(s)
+                              else ...[
+                                ..._filteredRecords.map(
+                                  (record) => _buildHistoryItem(s, record),
+                                ),
+                                const SizedBox(height: 16),
+                                // Showcase empty / create poster banner from reference
+                                _buildEmptyStateCard(s),
+                              ],
                             ],
-                            _buildRecentDownloadsHeader(s),
-                            const SizedBox(height: 12),
-                            if (_filteredRecords.isEmpty)
-                              _buildEmptyStateCard(s)
-                            else ...[
-                              ..._filteredRecords.map((record) => _buildHistoryItem(s, record)),
-                              const SizedBox(height: 16),
-                              // Showcase empty / create poster banner from reference
-                              _buildEmptyStateCard(s),
-                            ],
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-            ),
-            _buildBottomNav(),
-          ],
+              ),
+              const PanchayatBottomNavBar(selectedIndex: 3),
+            ],
+          ),
         ),
       ),
     );
@@ -416,10 +454,7 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
                 const SizedBox(height: 2),
                 Text(
                   s.myDownloadsSubtitle,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: _kMutedText,
-                  ),
+                  style: const TextStyle(fontSize: 13, color: _kMutedText),
                 ),
               ],
             ),
@@ -490,10 +525,7 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
                 const SizedBox(height: 2),
                 Text(
                   s.posterReadyToUse,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: _kMutedText,
-                  ),
+                  style: const TextStyle(fontSize: 12.5, color: _kMutedText),
                 ),
               ],
             ),
@@ -564,7 +596,10 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
                     const SizedBox(height: 6),
                     // Format Pill Badge
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
                       decoration: BoxDecoration(
                         color: _kPurpleTint,
                         borderRadius: BorderRadius.circular(6),
@@ -725,10 +760,8 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
                         ),
                       ),
                     ),
-                    onPressed: () => _sharePoster(
-                      record,
-                      rawBytes: exportResult.fileBytes,
-                    ),
+                    onPressed: () =>
+                        _sharePoster(record, rawBytes: exportResult.fileBytes),
                   ),
                 ),
               ),
@@ -808,7 +841,9 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
           key: const Key('btn_filter_dropdown'),
           initialValue: _selectedFilter,
           onSelected: (val) => setState(() => _selectedFilter = val),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
           itemBuilder: (ctx) => [
             const PopupMenuItem(value: 'All', child: Text('All')),
             const PopupMenuItem(value: 'JPG', child: Text('JPG')),
@@ -960,8 +995,14 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
           // Trailing Options Menu Button
           PopupMenuButton<String>(
             key: Key('menu_${record.id}'),
-            icon: const Icon(Icons.more_vert_rounded, color: _kNavyText, size: 20),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            icon: const Icon(
+              Icons.more_vert_rounded,
+              color: _kNavyText,
+              size: 20,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
             onSelected: (action) {
               switch (action) {
                 case 'view':
@@ -983,9 +1024,16 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
                 value: 'view',
                 child: Row(
                   children: [
-                    const Icon(Icons.visibility_outlined, size: 18, color: _kPurpleDark),
+                    const Icon(
+                      Icons.visibility_outlined,
+                      size: 18,
+                      color: _kPurpleDark,
+                    ),
                     const SizedBox(width: 10),
-                    Text(s.viewPosterButton, style: const TextStyle(fontSize: 13)),
+                    Text(
+                      s.viewPosterButton,
+                      style: const TextStyle(fontSize: 13),
+                    ),
                   ],
                 ),
               ),
@@ -993,9 +1041,16 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
                 value: 'share',
                 child: Row(
                   children: [
-                    const Icon(Icons.share_outlined, size: 18, color: _kPurpleDark),
+                    const Icon(
+                      Icons.share_outlined,
+                      size: 18,
+                      color: _kPurpleDark,
+                    ),
                     const SizedBox(width: 10),
-                    Text(s.sharePosterButton, style: const TextStyle(fontSize: 13)),
+                    Text(
+                      s.sharePosterButton,
+                      style: const TextStyle(fontSize: 13),
+                    ),
                   ],
                 ),
               ),
@@ -1003,9 +1058,16 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
                 value: 'export_again',
                 child: Row(
                   children: [
-                    const Icon(Icons.refresh_rounded, size: 18, color: _kPurpleDark),
+                    const Icon(
+                      Icons.refresh_rounded,
+                      size: 18,
+                      color: _kPurpleDark,
+                    ),
                     const SizedBox(width: 10),
-                    Text(s.exportAgainButton, style: const TextStyle(fontSize: 13)),
+                    Text(
+                      s.exportAgainButton,
+                      style: const TextStyle(fontSize: 13),
+                    ),
                   ],
                 ),
               ),
@@ -1014,11 +1076,19 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
                 value: 'delete',
                 child: Row(
                   children: [
-                    const Icon(Icons.delete_outline_rounded, size: 18, color: Color(0xFFEF4444)),
+                    const Icon(
+                      Icons.delete_outline_rounded,
+                      size: 18,
+                      color: Color(0xFFEF4444),
+                    ),
                     const SizedBox(width: 10),
                     Text(
                       s.deleteDownloadTitle,
-                      style: const TextStyle(fontSize: 13, color: Color(0xFFEF4444), fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: Color(0xFFEF4444),
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ],
                 ),
@@ -1088,10 +1158,7 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
                 const SizedBox(height: 2),
                 Text(
                   s.noDownloadsSubtitle,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: _kMutedText,
-                  ),
+                  style: const TextStyle(fontSize: 11.5, color: _kMutedText),
                 ),
                 const SizedBox(height: 10),
                 SizedBox(
@@ -1124,77 +1191,6 @@ class _ExportSuccessHistoryScreenState extends State<ExportSuccessHistoryScreen>
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  // --- 7. Bottom Navigation Bar ---
-  Widget _buildBottomNav() {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(
-          top: BorderSide(color: _kBorderColor, width: 1),
-        ),
-      ),
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _buildNavItem(0, Icons.home_outlined, Icons.home_rounded, 'Home', AppRoutes.home),
-          _buildNavItem(1, Icons.calendar_today_outlined, Icons.calendar_today_rounded, 'Festivals', AppRoutes.festivals),
-          _buildNavItem(2, Icons.layers_outlined, Icons.layers_rounded, 'Templates', AppRoutes.festivals),
-          _buildNavItem(3, Icons.photo_library_outlined, Icons.photo_library_rounded, 'My Designs', AppRoutes.myDesigns),
-          _buildNavItem(4, Icons.person_outline_rounded, Icons.person_rounded, 'Profile', AppRoutes.profile),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNavItem(int index, IconData outlineIcon, IconData filledIcon, String label, String route) {
-    final bool isSelected = _selectedNavIndex == index;
-    final color = isSelected ? _kPurplePrimary : _kMutedText;
-
-    return Expanded(
-      child: InkWell(
-        onTap: () {
-          setState(() => _selectedNavIndex = index);
-          if (ModalRoute.of(context)?.settings.name != route) {
-            Navigator.of(context).pushReplacementNamed(route);
-          }
-        },
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(isSelected ? filledIcon : outlineIcon, color: color, size: 22),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                  color: color,
-                ),
-              ),
-              if (isSelected)
-                Container(
-                  margin: const EdgeInsets.only(top: 2),
-                  width: 18,
-                  height: 2,
-                  decoration: BoxDecoration(
-                    color: _kPurplePrimary,
-                    borderRadius: BorderRadius.circular(1),
-                  ),
-                ),
-            ],
-          ),
-        ),
       ),
     );
   }

@@ -1,5 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:panchayat_post/core/constants/app_assets.dart';
+import 'package:panchayat_post/core/services/app_config_service.dart';
+import 'package:panchayat_post/core/widgets/panchayat_bottom_nav.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
 import 'package:panchayat_post/core/routes/app_routes.dart';
@@ -82,10 +87,7 @@ class _QuickCustomizeScreenState extends State<QuickCustomizeScreen> {
   bool _showLogo = true;
 
   // Personal Assets
-  String _photoAsset = '';
   String _logoAsset = AppAssets.panchayatLogo;
-
-  int _selectedNavIndex = 4; // Default to Profile tab as shown in reference
 
   @override
   void initState() {
@@ -112,11 +114,60 @@ class _QuickCustomizeScreenState extends State<QuickCustomizeScreen> {
     }
   }
 
+  Widget _registeredPhotoImage(double size) {
+    final photoUrl = _currentUser?.profilePhotoUrl?.trim();
+    if (photoUrl == null ||
+        photoUrl.isEmpty ||
+        photoUrl.toLowerCase().contains('ui-avatars.com')) {
+      return Icon(Icons.person_rounded, size: size * 0.6, color: _kTextSecondary);
+    }
+
+    if (photoUrl.startsWith('data:')) {
+      try {
+        final encoded = photoUrl.contains(',')
+            ? photoUrl.substring(photoUrl.indexOf(',') + 1)
+            : photoUrl;
+        return Image.memory(
+          base64Decode(encoded),
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) =>
+              Icon(Icons.person_rounded, size: size * 0.6, color: _kTextSecondary),
+        );
+      } on FormatException {
+        return Icon(Icons.person_rounded, size: size * 0.6, color: _kTextSecondary);
+      }
+    }
+
+    final resolvedUrl = AppConfigService.instance.resolveMediaUrl(photoUrl);
+    if (resolvedUrl.startsWith('http://') ||
+        resolvedUrl.startsWith('https://')) {
+      return Image.network(
+        resolvedUrl,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) =>
+            Icon(Icons.person_rounded, size: size * 0.6, color: _kTextSecondary),
+      );
+    }
+
+    return Image.asset(
+      resolvedUrl,
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) =>
+          Icon(Icons.person_rounded, size: size * 0.6, color: _kTextSecondary),
+    );
+  }
+
   void _initControllers() {
-    _nameController = TextEditingController(text: 'Rajan Patel');
-    _businessNameController = TextEditingController(text: 'Panchayat Post');
-    _mobileController = TextEditingController(text: '+91 98765 43210');
-    _addressController = TextEditingController(text: 'Ahmedabad, Gujarat');
+    _nameController = TextEditingController(text: '');
+    _businessNameController = TextEditingController(text: '');
+    _mobileController = TextEditingController(text: '');
+    _addressController = TextEditingController(text: '');
     _websiteController = TextEditingController(text: 'www.panchayatpost.in');
 
     _nameController.addListener(() => setState(() {}));
@@ -167,41 +218,19 @@ class _QuickCustomizeScreenState extends State<QuickCustomizeScreen> {
         if (user.effectiveDisplayName.isNotEmpty) {
           _nameController.text = user.effectiveDisplayName;
         }
+        final mobile = user.effectiveMobile ?? '';
+        if (mobile.isNotEmpty) {
+          _mobileController.text = mobile;
+        }
+        final village = user.effectiveVillage ?? '';
+        if (village.isNotEmpty) {
+          _addressController.text = village;
+        }
       });
     }
   }
 
   // ─── PHOTO & LOGO ACTIONS ──────────────────────────────────────────────────
-  void _uploadPhoto() {
-    setState(() {
-      _photoAsset = '';
-    });
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text('Photo uploaded successfully!'),
-          backgroundColor: _kGreen,
-          duration: Duration(seconds: 2),
-        ),
-      );
-  }
-
-  void _changePhoto() {
-    setState(() {
-      _photoAsset = '';
-    });
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text('Photo changed from device gallery.'),
-          backgroundColor: _kPrimary,
-          duration: Duration(seconds: 2),
-        ),
-      );
-  }
-
   void _uploadLogo() {
     setState(() {
       _logoAsset = AppAssets.panchayatLogo;
@@ -257,17 +286,16 @@ class _QuickCustomizeScreenState extends State<QuickCustomizeScreen> {
             onPressed: () {
               Navigator.of(ctx).pop();
               setState(() {
-                _nameController.text = _currentUser?.effectiveDisplayName ?? 'Rajan Patel';
-                _businessNameController.text = 'Panchayat Post';
-                _mobileController.text = '+91 98765 43210';
-                _addressController.text = 'Ahmedabad, Gujarat';
+                _nameController.text = _currentUser?.effectiveDisplayName ?? '';
+                _businessNameController.text = '';
+                _mobileController.text = _currentUser?.effectiveMobile ?? '';
+                _addressController.text = _currentUser?.effectiveVillage ?? '';
                 _websiteController.text = 'www.panchayatpost.in';
                 _selectedMainHeading = 'Happy Navratri';
                 _selectedSubheading = 'May Maa Amba remove all the negativity and fill our lives with happiness.';
                 _showContactInfo = true;
                 _showName = true;
                 _showLogo = true;
-                _photoAsset = '';
                 _logoAsset = AppAssets.panchayatLogo;
               });
               ScaffoldMessenger.of(context).showSnackBar(
@@ -402,72 +430,93 @@ class _QuickCustomizeScreenState extends State<QuickCustomizeScreen> {
   Widget build(BuildContext context) {
     final s = LocaleScope.maybeOf(context)?.strings ??
         AppStrings.of(AppStrings.defaultLanguageCode);
-    final isDesktop = MediaQuery.of(context).size.width >= 768;
+    final isDesktop = isDesktopViewport(context);
 
     return Scaffold(
       backgroundColor: _kBg,
       body: SafeArea(
-        child: Column(
-          children: [
-            // 1. Top Header
-            _buildHeader(s),
-
-            // Scrollable Content
-            Expanded(
-              child: SingleChildScrollView(
-                child: Center(
+        child: isDesktop
+            ? DesktopStudioWorkspace(
+                header: _buildHeader(s),
+                sidebarWidth: 430.0,
+                canvasPane: SingleChildScrollView(
                   child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: isDesktop ? 600.0 : double.infinity,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const SizedBox(height: 12.0),
+                    constraints: const BoxConstraints(maxWidth: 440.0),
+                    child: _buildPosterCanvasCard(),
+                  ),
+                ),
+                controlsPane: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildSectionHeader(s.personalizePosterTitle),
+                      const SizedBox(height: 10.0),
+                      _buildPersonalizationGrid(s),
+                      const SizedBox(height: 20.0),
+                      _buildSectionHeader(s.posterTextOptionsTitle),
+                      const SizedBox(height: 10.0),
+                      _buildPosterTextOptionsCard(s),
+                      const SizedBox(height: 20.0),
+                      _buildActionButtons(s),
+                    ],
+                  ),
+                ),
+              )
+            : Column(
+                children: [
+                  // 1. Top Header
+                  _buildHeader(s),
 
-                          // 2. Poster Preview Canvas
-                          _buildPosterCanvasCard(),
+                  // Scrollable Content
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SizedBox(height: 12.0),
 
-                          const SizedBox(height: 18.0),
+                            // 2. Poster Preview Canvas
+                            _buildPosterCanvasCard(),
 
-                          // 3. Section: Personalize Your Poster
-                          _buildSectionHeader(s.personalizePosterTitle),
+                            const SizedBox(height: 18.0),
 
-                          const SizedBox(height: 10.0),
+                            // 3. Section: Personalize Your Poster
+                            _buildSectionHeader(s.personalizePosterTitle),
 
-                          // 4. 2x2 Personalization Grid Cards
-                          _buildPersonalizationGrid(s),
+                            const SizedBox(height: 10.0),
 
-                          const SizedBox(height: 20.0),
+                            // 4. 2x2 Personalization Grid Cards
+                            _buildPersonalizationGrid(s),
 
-                          // 5. Section: Poster Text Options
-                          _buildSectionHeader(s.posterTextOptionsTitle),
+                            const SizedBox(height: 20.0),
 
-                          const SizedBox(height: 10.0),
+                            // 5. Section: Poster Text Options
+                            _buildSectionHeader(s.posterTextOptionsTitle),
 
-                          // 6. Poster Text Controls Card
-                          _buildPosterTextOptionsCard(s),
+                            const SizedBox(height: 10.0),
 
-                          const SizedBox(height: 20.0),
+                            // 6. Poster Text Controls Card
+                            _buildPosterTextOptionsCard(s),
 
-                          // 7. Bottom Action Buttons (Reset, Preview, Continue)
-                          _buildActionButtons(s),
+                            const SizedBox(height: 20.0),
 
-                          const SizedBox(height: 16.0),
-                        ],
+                            // 7. Bottom Action Buttons (Reset, Preview, Continue)
+                            _buildActionButtons(s),
+
+                            const SizedBox(height: 16.0),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ),
-            ),
 
-            // 8. Bottom Navigation Bar
-            _buildBottomNavigationBar(),
-          ],
-        ),
+                  // 8. Bottom Navigation Bar
+                  const PanchayatBottomNavBar(selectedIndex: 0),
+                ],
+              ),
       ),
     );
   }
@@ -781,11 +830,7 @@ class _QuickCustomizeScreenState extends State<QuickCustomizeScreen> {
                   ],
                 ),
                 child: ClipOval(
-                  child: Image.asset(
-                    _photoAsset,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const Icon(Icons.person, size: 16),
-                  ),
+                  child: _registeredPhotoImage(28.0),
                 ),
               ),
             ),
@@ -876,13 +921,13 @@ class _QuickCustomizeScreenState extends State<QuickCustomizeScreen> {
   Widget _buildPersonalizationGrid(AppStrings s) {
     return Column(
       children: [
-        // Top Row: Your Name & Add Your Photo
+        // Top Row: Your Name & Registered Photo
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(child: _buildYourNameCard(s)),
             const SizedBox(width: 12.0),
-            Expanded(child: _buildAddYourPhotoCard(s)),
+            Expanded(child: _buildRegisteredPhotoCard(s)),
           ],
         ),
         const SizedBox(height: 12.0),
@@ -963,10 +1008,10 @@ class _QuickCustomizeScreenState extends State<QuickCustomizeScreen> {
     );
   }
 
-  // Card 2: Add Your Photo
-  Widget _buildAddYourPhotoCard(AppStrings s) {
+  // Card 2: Registered Photo
+  Widget _buildRegisteredPhotoCard(AppStrings s) {
     return Container(
-      key: const ValueKey('card_add_photo'),
+      key: const ValueKey('card_registered_photo'),
       padding: const EdgeInsets.all(12.0),
       decoration: BoxDecoration(
         color: _kSurface,
@@ -989,7 +1034,7 @@ class _QuickCustomizeScreenState extends State<QuickCustomizeScreen> {
               const SizedBox(width: 6.0),
               Expanded(
                 child: Text(
-                  s.addYourPhotoLabel,
+                  s.registeredPhotoLabel,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -1004,7 +1049,6 @@ class _QuickCustomizeScreenState extends State<QuickCustomizeScreen> {
           const SizedBox(height: 10.0),
           Row(
             children: [
-              // Photo Avatar Circle
               Container(
                 width: 50.0,
                 height: 50.0,
@@ -1013,61 +1057,20 @@ class _QuickCustomizeScreenState extends State<QuickCustomizeScreen> {
                   border: Border.all(color: _kPrimaryLight, width: 2.0),
                 ),
                 child: ClipOval(
-                  child: Image.asset(
-                    _photoAsset,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const Icon(Icons.person, size: 28),
-                  ),
+                  child: _registeredPhotoImage(50.0),
                 ),
               ),
               const SizedBox(width: 8.0),
-
-              // Upload & Change Buttons Column
               Expanded(
-                child: Column(
-                  children: [
-                    SizedBox(
-                      width: double.infinity,
-                      height: 26.0,
-                      child: ElevatedButton.icon(
-                        key: const ValueKey('btn_upload_photo'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _kPrimary,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(horizontal: 6.0),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.0)),
-                        ),
-                        icon: const Icon(Icons.cloud_upload_outlined, size: 13.0),
-                        label: Text(
-                          s.uploadButton,
-                          style: const TextStyle(fontSize: 11.0, fontWeight: FontWeight.w700),
-                        ),
-                        onPressed: _uploadPhoto,
-                      ),
-                    ),
-                    const SizedBox(height: 6.0),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 26.0,
-                      child: ElevatedButton.icon(
-                        key: const ValueKey('btn_change_photo'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _kPrimaryUltraLight,
-                          foregroundColor: _kPrimary,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(horizontal: 6.0),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.0)),
-                        ),
-                        icon: const Icon(Icons.sync_rounded, size: 13.0),
-                        label: Text(
-                          s.changeButton,
-                          style: const TextStyle(fontSize: 11.0, fontWeight: FontWeight.w700),
-                        ),
-                        onPressed: _changePhoto,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  _currentUser?.effectiveDisplayName ?? s.registeredPhotoLabel,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.0,
+                    fontWeight: FontWeight.w600,
+                    color: _kTextPrimary,
+                  ),
                 ),
               ),
             ],
@@ -1662,84 +1665,6 @@ class _QuickCustomizeScreenState extends State<QuickCustomizeScreen> {
           ),
         ),
       ],
-    );
-  }
-
-  // ─── 7. BOTTOM NAVIGATION BAR ──────────────────────────────────────────────
-  Widget _buildBottomNavigationBar() {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: _kBorder, width: 0.8)),
-      ),
-      padding: const EdgeInsets.symmetric(vertical: 6.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _buildNavItem(0, Icons.home_outlined, 'Home', () {
-            Navigator.of(context).pushReplacementNamed(AppRoutes.home);
-          }),
-          _buildNavItem(1, Icons.calendar_today_outlined, 'Festivals', () {
-            Navigator.of(context).pushReplacementNamed(AppRoutes.festivals);
-          }),
-          _buildNavItem(2, Icons.layers_outlined, 'Templates', () {
-            Navigator.of(context).pushReplacementNamed(AppRoutes.festivals);
-          }),
-          _buildNavItem(3, Icons.photo_library_outlined, 'My Designs', () {
-            Navigator.of(context).pushReplacementNamed(AppRoutes.myDesigns);
-          }),
-          _buildNavItem(4, Icons.person_rounded, 'Profile', () {
-            Navigator.of(context).pushReplacementNamed(AppRoutes.profile);
-          }),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNavItem(int index, IconData icon, String label, VoidCallback onTap) {
-    final isActive = _selectedNavIndex == index;
-    return Expanded(
-      child: InkWell(
-        onTap: () {
-          setState(() => _selectedNavIndex = index);
-          onTap();
-        },
-        borderRadius: BorderRadius.circular(12.0),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 4.0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: 22.0,
-                color: isActive ? _kPrimary : _kTextSecondary,
-              ),
-              const SizedBox(height: 3.0),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                  color: isActive ? _kPrimary : _kTextSecondary,
-                ),
-              ),
-              if (isActive)
-                Container(
-                  margin: const EdgeInsets.only(top: 3.0),
-                  width: 18.0,
-                  height: 2.5,
-                  decoration: BoxDecoration(
-                    color: _kPrimary,
-                    borderRadius: BorderRadius.circular(2.0),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

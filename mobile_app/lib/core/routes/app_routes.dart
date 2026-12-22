@@ -17,14 +17,19 @@ import 'package:panchayat_post/features/editor/presentation/screens/plain_poster
 import 'package:panchayat_post/features/editor/presentation/screens/quick_customize_screen.dart';
 import 'package:panchayat_post/features/festivals/presentation/screens/festival_detail_screen.dart';
 import 'package:panchayat_post/features/festivals/presentation/screens/festivals_screen.dart';
+import 'package:panchayat_post/features/festivals/presentation/screens/greetings_screen.dart';
 import 'package:panchayat_post/features/profile/presentation/screens/profile_screen.dart';
 import 'package:panchayat_post/features/profile/presentation/screens/settings_screen.dart';
 import 'package:panchayat_post/features/splash/presentation/screens/splash_screen.dart';
+import 'package:panchayat_post/features/subscription/presentation/screens/subscription_screen.dart';
 import 'package:panchayat_post/features/welcome/presentation/screens/welcome_screen.dart';
 
 /// Centralized application route definitions.
 class AppRoutes {
   AppRoutes._();
+
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
 
   /// Screen 01: Splash Screen
   static const String splash = '/';
@@ -55,6 +60,9 @@ class AppRoutes {
 
   /// Screen 10: Festival & Upcoming Events Listing
   static const String festivals = '/festivals';
+
+  /// Greetings Gallery Screen
+  static const String greetings = '/greetings';
 
   /// Screen 11: Festival Details & Poster Collection
   static const String festivalDetail = '/festival-detail';
@@ -96,6 +104,9 @@ class AppRoutes {
   /// Screen 22: My Posters – Saved Drafts & Poster Library
   static const String myPosters = '/my-posters';
 
+  /// Subscription & Upgrade Screen
+  static const String subscription = '/subscription';
+
   /// Route generator map
   static Map<String, WidgetBuilder> get routes => {
         splash: (context) => const SplashScreen(),
@@ -108,6 +119,7 @@ class AppRoutes {
         onboardingConfirmation: (context) => const OnboardingConfirmationScreen(),
         home: (context) => const FestivalsScreen(),
         festivals: (context) => const FestivalsScreen(),
+        greetings: (context) => const GreetingsScreen(),
         festivalDetail: (context) => const FestivalDetailScreen(),
         posterEditor: (context) => const PosterEditorScreen(),
         mainPosterEditor: (context) => const MainPosterEditorScreen(),
@@ -122,5 +134,6 @@ class AppRoutes {
         settings: (context) => const SettingsScreen(),
         quickCustomize: (context) => const QuickCustomizeScreen(),
         plainPoster: (context) => const PlainPosterScreen(),
+        subscription: (context) => const SubscriptionScreen(),
       };
 }

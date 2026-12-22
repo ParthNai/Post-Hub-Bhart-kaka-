@@ -15,6 +15,7 @@ class AppRemoteConfig {
     this.logoUrl,
     required this.preloaderPrimaryColor,
     required this.preloaderSecondaryColor,
+    this.preloaderEnabled = false,
     this.preloaderDurationMs = 2500,
     this.preloaderMediaType = 'video',
     this.preloaderVideoUrl,
@@ -40,6 +41,13 @@ class AppRemoteConfig {
     required this.heroSubtitle,
     required this.screens,
     required this.templates,
+    this.adminWhatsappNumber = '',
+    this.whatsappDigits = '',
+    this.whatsappUrl = '',
+    this.supportShowInHelpPage = true,
+    this.supportDefaultMessage = '',
+    this.supportEmail = 'panchayatpost108@gmail.com',
+    this.frameStore,
   });
 
   final String platform;
@@ -53,6 +61,7 @@ class AppRemoteConfig {
   // 2. Preloader
   final Color preloaderPrimaryColor;
   final Color preloaderSecondaryColor;
+  final bool preloaderEnabled;
   final int preloaderDurationMs;
   final String preloaderMediaType;
   final String? preloaderVideoUrl;
@@ -84,6 +93,27 @@ class AppRemoteConfig {
   final Map<String, RemoteScreenConfig> screens;
   final List<RemoteTemplate> templates;
 
+  /// Admin WhatsApp display number (e.g. +91 9876543210)
+  final String adminWhatsappNumber;
+
+  /// WhatsApp support digits (digits-only)
+  final String whatsappDigits;
+
+  /// WhatsApp URL (e.g. `https://wa.me/<whatsappDigits>`)
+  final String whatsappUrl;
+
+  /// Whether to show WhatsApp Support in Help & Support page
+  final bool supportShowInHelpPage;
+
+  /// Default support message template
+  final String supportDefaultMessage;
+
+  /// Support email address
+  final String supportEmail;
+
+  /// Frame store config (from frameStore)
+  final Map<String, dynamic>? frameStore;
+
   /// Default fallback configuration when server is unreachable or offline
   factory AppRemoteConfig.defaultConfig() {
     return AppRemoteConfig(
@@ -94,6 +124,7 @@ class AppRemoteConfig {
       logoUrl: null,
       preloaderPrimaryColor: const Color(0xFFFE8706),
       preloaderSecondaryColor: const Color(0xFF0055B8),
+      preloaderEnabled: false,
       preloaderDurationMs: 2500,
       preloaderMediaType: 'video',
       preloaderVideoUrl: null,
@@ -122,14 +153,15 @@ class AppRemoteConfig {
         'login': RemoteScreenConfig.defaultLogin(),
       },
       templates: const [],
+      whatsappDigits: '',
+      supportDefaultMessage: '',
     );
   }
 
   factory AppRemoteConfig.fromJson(Map<String, dynamic> rawJson) {
-    final Map<String, dynamic> json =
-        (rawJson['data'] is Map<String, dynamic>)
-            ? (rawJson['data'] as Map<String, dynamic>)
-            : rawJson;
+    final Map<String, dynamic> json = (rawJson['data'] is Map<String, dynamic>)
+        ? (rawJson['data'] as Map<String, dynamic>)
+        : rawJson;
 
     // 1. App Branding
     String? appIcon;
@@ -149,6 +181,7 @@ class AppRemoteConfig {
     // 2. Preloader
     Color preloaderPrimary = const Color(0xFFFE8706);
     Color preloaderSecondary = const Color(0xFF0055B8);
+    bool preloaderEnabled = false;
     int preloaderDuration = 2500;
     String mediaType = 'video';
     String? videoUrl;
@@ -163,18 +196,23 @@ class AppRemoteConfig {
 
     final preloaderScreenJson = json['preloaderScreen'] is Map<String, dynamic>
         ? json['preloaderScreen'] as Map<String, dynamic>
-        : (json['data'] is Map<String, dynamic> && (json['data'] as Map)['preloaderScreen'] is Map<String, dynamic>
-            ? (json['data'] as Map)['preloaderScreen'] as Map<String, dynamic>
-            : null);
+        : (json['data'] is Map<String, dynamic> &&
+                  (json['data'] as Map)['preloaderScreen']
+                      is Map<String, dynamic>
+              ? (json['data'] as Map)['preloaderScreen'] as Map<String, dynamic>
+              : null);
 
     if (preloaderScreenJson != null) {
+      preloaderEnabled = preloaderScreenJson['enabled'] == true;
       mediaType = preloaderScreenJson['mediaType']?.toString() ?? 'video';
       videoUrl = preloaderScreenJson['videoUrl']?.toString();
       tagline = preloaderScreenJson['tagline']?.toString() ?? tagline;
       bgGradient = preloaderScreenJson['bgGradient']?.toString() ?? bgGradient;
-      durationSeconds = (preloaderScreenJson['durationSeconds'] as num?)?.toDouble() ?? 2.5;
+      durationSeconds =
+          (preloaderScreenJson['durationSeconds'] as num?)?.toDouble() ?? 2.5;
       preloaderDuration = (durationSeconds * 1000).toInt();
-      skipButtonEnabled = preloaderScreenJson['skipButtonEnabled'] as bool? ?? true;
+      skipButtonEnabled =
+          preloaderScreenJson['skipButtonEnabled'] as bool? ?? true;
       showVersion = preloaderScreenJson['showVersion'] as bool? ?? true;
       videoFit = preloaderScreenJson['videoFit']?.toString() ?? 'cover';
       videoMuted = preloaderScreenJson['videoMuted'] as bool? ?? true;
@@ -192,13 +230,33 @@ class AppRemoteConfig {
 
     if (json['preloader'] is Map<String, dynamic>) {
       final pre = json['preloader'] as Map<String, dynamic>;
-      preloaderPrimary = hexToColor(pre['primaryColor'] as String?, fallback: const Color(0xFFFE8706));
-      preloaderSecondary = hexToColor(pre['secondaryColor'] as String?, fallback: const Color(0xFF0055B8));
+      preloaderEnabled = pre['enabled'] == true || preloaderEnabled;
+      mediaType = pre['mediaType']?.toString() ?? mediaType;
+      preloaderPrimary = hexToColor(
+        pre['primaryColor'] as String?,
+        fallback: const Color(0xFFFE8706),
+      );
+      preloaderSecondary = hexToColor(
+        pre['secondaryColor'] as String?,
+        fallback: const Color(0xFF0055B8),
+      );
       if (pre['durationMs'] != null) {
         preloaderDuration = (pre['durationMs'] as num).toInt();
       }
       if (pre['videoUrl'] != null && videoUrl == null) {
         videoUrl = pre['videoUrl'].toString();
+      }
+      if (pre['skipButtonEnabled'] is bool) {
+        skipButtonEnabled = pre['skipButtonEnabled'] as bool;
+      }
+      if (pre['videoMuted'] is bool) {
+        videoMuted = pre['videoMuted'] as bool;
+      }
+      if (pre['videoLoop'] is bool) {
+        videoLoop = pre['videoLoop'] as bool;
+      }
+      if (pre['videoFit'] != null) {
+        videoFit = pre['videoFit'].toString();
       }
     }
 
@@ -211,7 +269,10 @@ class AppRemoteConfig {
     if (json['theme'] is Map<String, dynamic>) {
       final th = json['theme'] as Map<String, dynamic>;
       theme = th['mode'] as String? ?? 'Light';
-      primaryAccent = hexToColor(th['primaryAccent'] as String?, fallback: const Color(0xFF0055B8));
+      primaryAccent = hexToColor(
+        th['primaryAccent'] as String?,
+        fallback: const Color(0xFF0055B8),
+      );
       bg = th['backgroundColor'] as String? ?? '#FFFFFF';
       radius = th['cardRadius'] as String? ?? '14px';
       headerStyle = th['headerStyle'] as String? ?? 'gradient';
@@ -227,7 +288,9 @@ class AppRemoteConfig {
     String subtitle = 'Choose a format below or start from templates.';
     if (json['heroSection'] is Map<String, dynamic>) {
       final hero = json['heroSection'] as Map<String, dynamic>;
-      heroVis = (hero['visible'] as bool? ?? true) && (hero['enabled'] as bool? ?? true);
+      heroVis =
+          (hero['visible'] as bool? ?? true) &&
+          (hero['enabled'] as bool? ?? true);
       heroImg = hero['imageUrl'] as String?;
       if (hero['images'] is List) {
         heroImgs = (hero['images'] as List).map((e) => e.toString()).toList();
@@ -236,7 +299,9 @@ class AppRemoteConfig {
       slideInterval = rawInterval < 2 ? 2 : rawInterval;
       badge = hero['badge'] as String? ?? '✨ MAGIC STUDIO';
       headline = hero['headline'] as String? ?? 'What will you design today?';
-      subtitle = hero['subtitle'] as String? ?? 'Choose a format below or start from templates.';
+      subtitle =
+          hero['subtitle'] as String? ??
+          'Choose a format below or start from templates.';
     }
 
     // Screens map
@@ -263,6 +328,62 @@ class AppRemoteConfig {
       }
     }
 
+    // Support & WhatsApp settings (data['support'] falling back to data['whatsappSettings'])
+    final supportMap = json['support'] is Map<String, dynamic>
+        ? json['support'] as Map<String, dynamic>
+        : null;
+    final waMap = json['whatsappSettings'] is Map<String, dynamic>
+        ? json['whatsappSettings'] as Map<String, dynamic>
+        : null;
+
+    String pickStr(List<dynamic> candidates) {
+      for (final c in candidates) {
+        final s = c?.toString().trim() ?? '';
+        if (s.isNotEmpty) return s;
+      }
+      return '';
+    }
+
+    final adminWhatsappNumber = pickStr([
+      supportMap?['adminWhatsappNumber'],
+      waMap?['adminWhatsappNumber'],
+      waMap?['displayNumber'],
+    ]);
+    var whatsappDigits = pickStr([
+      supportMap?['whatsappDigits'],
+      waMap?['whatsappDigits'],
+      waMap?['phone'],
+    ]).replaceAll(RegExp(r'[^0-9]'), '');
+    if (whatsappDigits.isEmpty && adminWhatsappNumber.isNotEmpty) {
+      whatsappDigits = adminWhatsappNumber.replaceAll(RegExp(r'[^0-9]'), '');
+    }
+    final whatsappUrl = pickStr([
+      supportMap?['whatsappUrl'],
+      waMap?['whatsappUrl'],
+      if (whatsappDigits.isNotEmpty) 'https://wa.me/$whatsappDigits',
+    ]);
+    final supportShowInHelpPage =
+        supportMap?['supportShowInHelpPage'] != false &&
+        waMap?['supportShowInHelpPage'] != false;
+    final supportDefaultMessage = pickStr([
+      supportMap?['supportDefaultMessage'],
+      waMap?['supportDefaultMessage'],
+      waMap?['defaultMessage'],
+    ]);
+    final parsedEmail = pickStr([
+      supportMap?['supportEmail'],
+      waMap?['supportEmail'],
+    ]);
+    final supportEmail = parsedEmail.isNotEmpty
+        ? parsedEmail
+        : 'panchayatpost108@gmail.com';
+
+    // Frame store
+    Map<String, dynamic>? frameStore;
+    if (json['frameStore'] is Map<String, dynamic>) {
+      frameStore = json['frameStore'] as Map<String, dynamic>;
+    }
+
     return AppRemoteConfig(
       platform: json['platform'] as String? ?? 'Post Hub Mobile Client',
       schemaVersion: json['schemaVersion'] as String? ?? '2.1.0',
@@ -271,6 +392,7 @@ class AppRemoteConfig {
       logoUrl: logo,
       preloaderPrimaryColor: preloaderPrimary,
       preloaderSecondaryColor: preloaderSecondary,
+      preloaderEnabled: preloaderEnabled,
       preloaderDurationMs: preloaderDuration,
       preloaderMediaType: mediaType,
       preloaderVideoUrl: videoUrl,
@@ -296,6 +418,13 @@ class AppRemoteConfig {
       heroSubtitle: subtitle,
       screens: screensMap,
       templates: templatesList,
+      adminWhatsappNumber: adminWhatsappNumber,
+      whatsappDigits: whatsappDigits,
+      whatsappUrl: whatsappUrl,
+      supportShowInHelpPage: supportShowInHelpPage,
+      supportDefaultMessage: supportDefaultMessage,
+      supportEmail: supportEmail,
+      frameStore: frameStore,
     );
   }
 
@@ -304,18 +433,19 @@ class AppRemoteConfig {
       'platform': platform,
       'schemaVersion': schemaVersion,
       'publishedAt': publishedAt,
-      'appBranding': {
-        'appIconUrl': appIconUrl,
-        'logoUrl': logoUrl,
-      },
+      'appBranding': {'appIconUrl': appIconUrl, 'logoUrl': logoUrl},
       'preloader': {
-        'primaryColor': '#${preloaderPrimaryColor.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}',
-        'secondaryColor': '#${preloaderSecondaryColor.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}',
+        'enabled': preloaderEnabled,
+        'primaryColor':
+            '#${preloaderPrimaryColor.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}',
+        'secondaryColor':
+            '#${preloaderSecondaryColor.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}',
         'durationMs': preloaderDurationMs,
       },
       'theme': {
         'mode': themeMode,
-        'primaryAccent': '#${primaryAccentColor.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}',
+        'primaryAccent':
+            '#${primaryAccentColor.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}',
         'backgroundColor': backgroundColor,
         'cardRadius': cardRadius,
       },
@@ -376,7 +506,8 @@ class RemoteScreenConfig {
       id: 'scr_home_001',
       key: 'home',
       name: 'Home',
-      description: 'Discover templates, create AI images, and explore festival designs.',
+      description:
+          'Discover templates, create AI images, and explore festival designs.',
       route: '/home',
       icon: 'Home',
       category: 'Navigation',
@@ -384,7 +515,11 @@ class RemoteScreenConfig {
       version: 1,
       visibilityEnabled: true,
       minAppVersion: '1.0.0',
-      capabilities: const ['hero_banner', 'category_rail', 'trending_templates'],
+      capabilities: const [
+        'hero_banner',
+        'category_rail',
+        'trending_templates',
+      ],
       layoutConfig: ScreenLayoutConfig.defaultHomeLayout(),
     );
   }
@@ -402,7 +537,11 @@ class RemoteScreenConfig {
       version: 1,
       visibilityEnabled: true,
       minAppVersion: '1.0.0',
-      capabilities: const ['email_password_auth', 'remember_me', 'password_recovery'],
+      capabilities: const [
+        'email_password_auth',
+        'remember_me',
+        'password_recovery',
+      ],
       layoutConfig: const ScreenLayoutConfig(),
     );
   }
@@ -420,12 +559,15 @@ class RemoteScreenConfig {
       version: (json['version'] as num?)?.toInt() ?? 1,
       visibilityEnabled: json['visibilityEnabled'] as bool? ?? true,
       minAppVersion: json['minAppVersion'] as String? ?? '1.0.0',
-      capabilities: (json['capabilities'] as List<dynamic>?)
+      capabilities:
+          (json['capabilities'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           const [],
       layoutConfig: json['layoutConfig'] is Map<String, dynamic>
-          ? ScreenLayoutConfig.fromJson(json['layoutConfig'] as Map<String, dynamic>)
+          ? ScreenLayoutConfig.fromJson(
+              json['layoutConfig'] as Map<String, dynamic>,
+            )
           : ScreenLayoutConfig.defaultHomeLayout(),
     );
   }
@@ -486,11 +628,36 @@ class ScreenLayoutConfig {
       primaryAccent: '#0055B8',
       cardRadius: '14px',
       sections: [
-        ScreenSectionConfig(id: 'hero', title: 'Hero Banner', enabled: true, order: 1),
-        ScreenSectionConfig(id: 'categories', title: 'Category Rail', enabled: true, order: 2),
-        ScreenSectionConfig(id: 'ai_studio', title: 'AI Studio', enabled: true, order: 3),
-        ScreenSectionConfig(id: 'featured_templates', title: 'Featured Templates', enabled: true, order: 4),
-        ScreenSectionConfig(id: 'screen_navigator', title: 'Screen Navigator', enabled: true, order: 5),
+        ScreenSectionConfig(
+          id: 'hero',
+          title: 'Hero Banner',
+          enabled: true,
+          order: 1,
+        ),
+        ScreenSectionConfig(
+          id: 'categories',
+          title: 'Category Rail',
+          enabled: true,
+          order: 2,
+        ),
+        ScreenSectionConfig(
+          id: 'ai_studio',
+          title: 'AI Studio',
+          enabled: true,
+          order: 3,
+        ),
+        ScreenSectionConfig(
+          id: 'featured_templates',
+          title: 'Featured Templates',
+          enabled: true,
+          order: 4,
+        ),
+        ScreenSectionConfig(
+          id: 'screen_navigator',
+          title: 'Screen Navigator',
+          enabled: true,
+          order: 5,
+        ),
       ],
     );
   }
@@ -563,12 +730,7 @@ class ScreenSectionConfig {
   }
 
   Map<String, dynamic> toJson() {
-    return {
-      'id': id,
-      'title': title,
-      'enabled': enabled,
-      'order': order,
-    };
+    return {'id': id, 'title': title, 'enabled': enabled, 'order': order};
   }
 }
 
@@ -617,7 +779,9 @@ class RemoteTemplate {
       aspectRatio: json['aspectRatio'] as String? ?? '3:4',
       thumbnailUrl: json['thumbnailUrl'] as String?,
       backgroundImageUrl: json['backgroundImageUrl'] as String?,
-      tags: (json['tags'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
+      tags:
+          (json['tags'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
+          const [],
     );
   }
 
@@ -641,7 +805,10 @@ class RemoteTemplate {
 }
 
 /// Helper to convert hex string (#RRGGBB or #AARRGGBB) to Flutter Color
-Color hexToColor(String? hexString, {Color fallback = const Color(0xFF0055B8)}) {
+Color hexToColor(
+  String? hexString, {
+  Color fallback = const Color(0xFF0055B8),
+}) {
   if (hexString == null || hexString.isEmpty) return fallback;
   var hex = hexString.replaceAll('#', '').trim();
   if (hex.length == 6) {

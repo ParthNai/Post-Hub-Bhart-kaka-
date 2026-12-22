@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:panchayat_post/core/constants/app_colors.dart';
 import 'package:panchayat_post/core/localization/app_localizations.dart';
 import 'package:panchayat_post/core/localization/locale_controller.dart';
+import 'package:panchayat_post/core/widgets/responsive_layout.dart';
 import 'package:panchayat_post/features/splash/presentation/widgets/brand_logo_widget.dart';
 
 /// Header widget for Screen 02 Welcome Screen:
@@ -13,12 +14,11 @@ class WelcomeHeaderWidget extends StatelessWidget {
   void _showLanguageSelector(BuildContext context) {
     final localeCtrl = LocaleScope.of(context);
 
-    showModalBottomSheet<void>(
+    showAdaptiveModalSheet<void>(
       context: context,
+      isScrollControlled: false,
+      desktopMaxWidth: 440.0,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
-      ),
       builder: (sheetContext) {
         return SafeArea(
           child: Padding(
