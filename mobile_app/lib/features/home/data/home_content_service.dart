@@ -80,20 +80,40 @@ class HomeContentService {
       headers['Authorization'] = token;
     }
 
-    final uri = Uri.parse('$baseUrl/api/explore');
-    late final http.Response response;
-    try {
-      response = await _httpClient
-          .get(uri, headers: headers)
-          .timeout(const Duration(seconds: 12));
-    } on TimeoutException {
-      throw const HomeContentException(
-        'The admin content request timed out. Check your connection and try again.',
-      );
-    } on http.ClientException {
-      throw const HomeContentException(
-        'Could not connect to the server. Check your connection and try again.',
-      );
+    final candidateBases = _cacheResponses
+        ? <String>{
+            baseUrl,
+            ...AppConfigService.instance.candidateUrls.map(
+              (u) => u.replaceAll(RegExp(r'/+$'), ''),
+            ),
+          }.toList()
+        : <String>[baseUrl];
+
+    http.Response? response;
+    HomeContentException? lastNetworkError;
+    for (final candidateBase in candidateBases) {
+      final uri = Uri.parse('$candidateBase/api/explore');
+      try {
+        response = await _httpClient
+            .get(uri, headers: headers)
+            .timeout(const Duration(seconds: 12));
+        lastNetworkError = null;
+        break;
+      } on TimeoutException {
+        lastNetworkError = const HomeContentException(
+          'The admin content request timed out. Check your connection and try again.',
+        );
+      } on http.ClientException {
+        lastNetworkError = const HomeContentException(
+          'Could not connect to the server. Check your connection and try again.',
+        );
+      }
+    }
+    if (response == null) {
+      throw lastNetworkError ??
+          const HomeContentException(
+            'Could not connect to the server. Check your connection and try again.',
+          );
     }
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -121,6 +141,7 @@ class HomeContentService {
     try {
       final content = HomeExploreContent.fromApiResponse(decoded);
       if (_cacheResponses) {
+        final responseBody = response.body;
         _memoryCache[cacheKey] = _HomeContentCacheEntry(
           cachedAt: DateTime.now(),
           content: content,
@@ -130,7 +151,7 @@ class HomeContentService {
             final prefs = await SharedPreferences.getInstance();
             await prefs.setString(
               'posthub_explore_cache_$cacheKey',
-              response.body,
+              responseBody,
             );
           } catch (_) {}
         }());

@@ -42,14 +42,23 @@ class AppConfigService {
   /// Candidate server base URLs to test in order of network priority
   List<String> get candidateUrls {
     if (kIsWeb) {
-      return const [
-        'http://panchayat.kparkit.com',
-        'http://187.127.190.2',
-        'http://panchayat.kparkit.com:3000',
-        'http://187.127.190.2:3000',
-      ];
+      final isHttpsPage = Uri.base.scheme == 'https';
+      final bases = <String>{
+        if (Uri.base.host.contains('kparkit.com') &&
+            (Uri.base.scheme == 'http' || Uri.base.scheme == 'https'))
+          '${Uri.base.scheme}://${Uri.base.host}${Uri.base.hasPort ? ':${Uri.base.port}' : ''}',
+        'https://panchayat.kparkit.com',
+        if (!isHttpsPage) ...[
+          'http://panchayat.kparkit.com',
+          'http://187.127.190.2',
+          'http://panchayat.kparkit.com:3000',
+          'http://187.127.190.2:3000',
+        ],
+      };
+      return bases.toList();
     }
     return const [
+      'https://panchayat.kparkit.com',
       'http://panchayat.kparkit.com',
       'http://187.127.190.2',
       'http://panchayat.kparkit.com:3000',
@@ -60,7 +69,12 @@ class AppConfigService {
 
   /// Determines the best default server host for the current runtime platform.
   String get defaultServerUrl {
-    return 'http://panchayat.kparkit.com';
+    if (kIsWeb &&
+        Uri.base.host.contains('kparkit.com') &&
+        (Uri.base.scheme == 'http' || Uri.base.scheme == 'https')) {
+      return '${Uri.base.scheme}://${Uri.base.host}${Uri.base.hasPort ? ':${Uri.base.port}' : ''}';
+    }
+    return 'https://panchayat.kparkit.com';
   }
 
   /// Get current effective server URL
@@ -86,7 +100,7 @@ class AppConfigService {
     try {
       final prefs = await SharedPreferences.getInstance();
 
-      // Restore custom server URL if previously set (ignore stale local dev URLs)
+      // Restore custom server URL if previously set (ignore stale local/insecure URLs)
       final savedUrl = prefs.getString(_customServerUrlKey);
       if (savedUrl != null && savedUrl.isNotEmpty) {
         final isStaleLocal =
@@ -95,6 +109,14 @@ class AppConfigService {
             savedUrl.contains('10.0.2.2') ||
             savedUrl.contains('192.168.');
         if (isStaleLocal) {
+          await prefs.remove(_customServerUrlKey);
+        } else if (savedUrl.replaceAll(RegExp(r'/+$'), '') ==
+            'http://panchayat.kparkit.com') {
+          _cachedServerUrl = 'https://panchayat.kparkit.com';
+          await prefs.setString(_customServerUrlKey, _cachedServerUrl!);
+        } else if (kIsWeb &&
+            Uri.base.scheme == 'https' &&
+            savedUrl.startsWith('http://')) {
           await prefs.remove(_customServerUrlKey);
         } else {
           _cachedServerUrl = savedUrl;
@@ -148,52 +170,58 @@ class AppConfigService {
     _isLoading = true;
     _syncError = null;
 
-    final targetUrl = '$serverBaseUrl$configEndpoint';
-    debugPrint(
-      '[AppConfigService] Fetching remote screen config from: $targetUrl',
-    );
+    final bases = <String>{
+      serverBaseUrl.replaceAll(RegExp(r'/+$'), ''),
+      ...candidateUrls,
+    }.toList();
 
     try {
-      final response = await http
-          .get(
-            Uri.parse(targetUrl),
-            headers: {
-              'Accept': 'application/json',
-              'Cache-Control': 'no-cache',
-            },
-          )
-          .timeout(const Duration(milliseconds: 3500));
-
-      if (response.statusCode == 200) {
-        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
-        final newConfig = AppRemoteConfig.fromJson(decoded);
-
-        configNotifier.value = newConfig;
-        _lastSyncedAt = DateTime.now();
-        _syncError = null;
-
-        // Persist to local cache for offline startup
+      for (var i = 0; i < bases.length; i++) {
+        final base = bases[i];
+        final targetUrl = '$base$configEndpoint';
+        debugPrint(
+          '[AppConfigService] Fetching remote screen config from: $targetUrl',
+        );
         try {
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString(_cacheKey, response.body);
-        } catch (_) {}
+          final response = await http
+              .get(
+                Uri.parse(targetUrl),
+                headers: const {'Accept': 'application/json'},
+              )
+              .timeout(Duration(milliseconds: i == 0 ? 6000 : 4000));
 
-        debugPrint(
-          '[AppConfigService] Successfully synced ${newConfig.screens.length} screens from admin panel!',
-        );
-        _isLoading = false;
-        return true;
-      } else {
-        _syncError = 'Server returned status ${response.statusCode}';
-        debugPrint(
-          '[AppConfigService] Server returned error status: ${response.statusCode}',
-        );
+          if (response.statusCode == 200) {
+            final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+            final newConfig = AppRemoteConfig.fromJson(decoded);
+
+            configNotifier.value = newConfig;
+            _lastSyncedAt = DateTime.now();
+            _syncError = null;
+
+            // Persist to local cache for offline startup
+            try {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setString(_cacheKey, response.body);
+            } catch (_) {}
+
+            debugPrint(
+              '[AppConfigService] Successfully synced ${newConfig.screens.length} screens from admin panel!',
+            );
+            return true;
+          } else {
+            _syncError = 'Server returned status ${response.statusCode}';
+            debugPrint(
+              '[AppConfigService] Server returned error status: ${response.statusCode}',
+            );
+            break;
+          }
+        } catch (e) {
+          _syncError = e.toString();
+          debugPrint(
+            '[AppConfigService] Network fetch skipped/failed ($targetUrl): $e',
+          );
+        }
       }
-    } catch (e) {
-      _syncError = e.toString();
-      debugPrint(
-        '[AppConfigService] Network fetch skipped/failed (will use cached/defaults): $e',
-      );
     } finally {
       _isLoading = false;
     }
@@ -321,6 +349,15 @@ class AppConfigService {
       if (mediaUri != null &&
           (mediaUri.scheme == 'http' || mediaUri.scheme == 'https')) {
         final mediaHost = mediaUri.host.toLowerCase();
+        final shouldUpgradeKparkitHttps =
+            mediaUri.scheme == 'http' &&
+            mediaHost == 'panchayat.kparkit.com' &&
+            (kIsWeb ||
+                (baseUrlOverride == null &&
+                    serverBaseUrl.startsWith('https://')));
+        if (shouldUpgradeKparkitHttps) {
+          return mediaUri.replace(scheme: 'https').toString();
+        }
         final isLoopback =
             mediaHost == 'localhost' ||
             mediaHost == '127.0.0.1' ||
@@ -409,7 +446,9 @@ class AppConfigService {
           .toList();
     }
 
-    for (final base in _adminApiBases) {
+    for (var baseIdx = 0; baseIdx < _adminApiBases.length; baseIdx++) {
+      final base = _adminApiBases[baseIdx];
+      final timeoutMs = baseIdx == 0 ? 8000 : 4500;
       for (final endpoint in endpoints) {
         try {
           final response = await http
@@ -417,7 +456,7 @@ class AppConfigService {
                 Uri.parse('$base$endpoint'),
                 headers: const {'Accept': 'application/json'},
               )
-              .timeout(const Duration(milliseconds: 2200));
+              .timeout(Duration(milliseconds: timeoutMs));
 
           if (response.statusCode == 200) {
             final decoded = jsonDecode(response.body);

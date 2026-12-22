@@ -448,10 +448,13 @@ class AuthService {
     );
     final candidateBases = <String>{
       activeBase,
-      'http://panchayat.kparkit.com',
-      'http://187.127.190.2',
-      'http://panchayat.kparkit.com:4000',
-      'http://187.127.190.2:4000',
+      'https://panchayat.kparkit.com',
+      if (!kIsWeb || Uri.base.scheme != 'https') ...[
+        'http://panchayat.kparkit.com',
+        'http://187.127.190.2',
+        'http://panchayat.kparkit.com:4000',
+        'http://187.127.190.2:4000',
+      ],
     }.toList();
 
     // 1. Try backend MongoDB authentication
